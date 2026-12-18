@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="pl" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard NBA</title>
+<meta name="description" content="Wyniki NBA, tabela, Golden State Warriors, liderzy i statystyki.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">🏀 Dashboard NBA</div>
+    <button id="themeToggle" class="theme-btn" type="button" aria-label="Przełącz tryb ciemny">🌙</button>
+  </div>
+  <nav class="nav" id="mainNav">
+    <a href="#wyniki" data-page="wyniki">Wyniki</a>
+    <a href="#dzis" data-page="dzis">Dziś w nocy</a>
+    <a href="#tabela" data-page="tabela">Tabela</a>
+    <a href="#warriors" data-page="warriors">Warriors</a>
+    <a href="#liderzy" data-page="liderzy">Liderzy i statystyki</a>
+  </nav>
+</header>
+<main id="app">
+  <section class="page" id="page-wyniki"></section>
+  <section class="page" id="page-dzis" hidden></section>
+  <section class="page" id="page-tabela" hidden></section>
+  <section class="page" id="page-warriors" hidden></section>
+  <section class="page" id="page-liderzy" hidden></section>
+</main>
+<footer class="footer">Dashboard NBA · godziny meczów w czasie polskim (CET)</footer>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
