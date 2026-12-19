@@ -24,8 +24,8 @@ main{max-width:1080px;margin:0 auto;padding:14px}
 .page h2:first-child{margin-top:4px}
 .page h3{font-size:16px;margin:16px 0 8px}
 .card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px;margin-bottom:12px}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
-@media(max-width:640px){.grid{grid-template-columns:1fr}}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:12px}
+@media(max-width:640px){.grid{grid-template-columns:minmax(0,1fr)}}
 .game{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:12px 14px}
 .game.clickable{cursor:pointer}
 .game.clickable:hover{border-color:var(--accent)}
@@ -54,7 +54,7 @@ main{max-width:1080px;margin:0 auto;padding:14px}
 .hero .tv-line .us{color:#bcd0f2}
 .grid>*{min-width:0}
 .card{min-width:0}
-.table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%;overscroll-behavior-x:contain;touch-action:pan-x pan-y}
+.table-wrap{display:block;width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%;overscroll-behavior-x:contain;touch-action:pan-x pan-y}
 .bs-table{width:max-content;min-width:100%}
 table{border-collapse:collapse;width:100%;font-size:14px}
 th,td{padding:6px 8px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--border)}
@@ -68,7 +68,7 @@ tr.gsw-row{background:var(--chip);font-weight:700}
 .tabs button{background:var(--chip);color:var(--text);border:1px solid var(--border);border-radius:999px;padding:6px 13px;font-weight:600;cursor:pointer;font-size:14px}
 .tabs button.active{background:var(--accent);color:#fff}
 html[data-theme="dark"] .tabs button.active{color:#0d1420}
-.bs-panel{grid-column:1/-1;min-width:0;max-width:100%;background:var(--card);border:1px solid var(--accent);border-radius:14px;padding:14px}
+.bs-panel{grid-column:1/-1;min-width:0;width:100%;max-width:100%;overflow-x:clip;background:var(--card);border:1px solid var(--accent);border-radius:14px;padding:14px}
 .bs-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 .bs-head h3{margin:0}
 .close-btn{background:var(--chip);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:5px 12px;cursor:pointer;font-weight:600}
