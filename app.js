@@ -240,9 +240,9 @@ async function fetchBoxScore(game){
 
 /* ---------- state ---------- */
 const state = {
-  results: [...S.results1218, ...S.results1217],
-  tonight: S.tonight1219,
-  tomorrow: S.tomorrow1220,
+  results: [...S.results1219, ...S.results1218],
+  tonight: S.tonight1220,
+  tomorrow: S.tomorrow1221,
   christmas: S.christmas1225,
   standings: S.standings,
   warriorsNext: S.warriorsNext10,
