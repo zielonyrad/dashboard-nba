@@ -191,7 +191,9 @@ const DNP_PL = [["coach's decision","decyzja trenera"],["not with team","nieobec
   ["finger","palec"],["thumb","kciuk"],["neck","kark"],["achilles","ścięgno Achillesa"],
   ["soreness","bolesność"],["stiffness","sztywność"],["inflammation","stan zapalny"],["sprain","skręcenie"],
   ["strain","naciągnięcie"],["contusion","stłuczenie"],["fracture","złamanie"],["surgery","operacja"],
-  ["management","zarządzanie obciążeniem"],["tightness","napięcie"],["pain","ból"],["injury","uraz"]];
+  ["management","zarządzanie obciążeniem"],["tightness","napięcie"],["pain","ból"],["injury","uraz"],
+  ["pelvis","miednica"],["abdomen","brzuch"],["quad","czworogłowy uda"],["concussion","wstrząśnienie mózgu"],
+  ["viral","infekcja wirusowa"],["flu","grypa"],["rib","żebro"],["hand","dłoń"],["arm","ramię"],["leg","noga"]];
 function plReason(r){
   if (!r) return 'nie zagrał';
   let s = ' ' + r.trim().toLowerCase() + ' ';
@@ -227,27 +229,50 @@ function parseSummaryLive(d, id){
   });
   return box;
 }
+const boxCache = {};
 async function fetchBoxScore(game){
+  if (boxCache[game.id]) return boxCache[game.id];
   try {
     const r = await fetch('https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event=' + game.id);
     if (r.ok) {
       const box = parseSummaryLive(await r.json(), game.id);
-      if (box.teams.length === 2) return box;
+      if (box.teams.length === 2) { boxCache[game.id] = box; return box; }
     }
   } catch(e){}
   return S.boxscores[game.id] || null;
 }
 
 /* ---------- state ---------- */
+// klucze migawki mają daty w nazwie (results1219, tonight1220, ...) — bierzemy je po wzorcu
+function snapGames(prefix){
+  return Object.keys(S).filter(k => new RegExp('^' + prefix + '\\d+$').test(k))
+    .sort().flatMap(k => S[k] || []);
+}
+const snapResults = snapGames('results');
 const state = {
-  results: [...S.results1219, ...S.results1218],
-  tonight: S.tonight1220,
-  tomorrow: S.tomorrow1221,
-  christmas: S.christmas1225,
+  results: snapResults,
+  tonight: snapGames('tonight'),
+  tomorrow: snapGames('tomorrow'),
+  christmas: snapGames('christmas'),
   standings: S.standings,
   warriorsNext: S.warriorsNext10,
-  warriorsLast: S.warriorsLast5
+  warriorsLast: S.warriorsLast5,
+  nightPerf: S.nightPerf || [],
+  nightPerfNight: snapResults.length
+    ? snapResults.map(g => usDateKey(g.date)).sort().reverse()[0] : null,
+  leaders: S.leaders,
+  advanced: S.advanced,
+  warriorsPlayers: S.warriorsPlayers,
+  warriorsRoster: S.warriorsRoster,
+  injuriesFiltered: S.injuriesFiltered,
+  injuriesMajor: S.injuriesMajor
 };
+// zweryfikowane ręcznie kanały USA z migawki (nadpisania ESPN) — zachowujemy je przy odświeżeniu na żywo
+const snapBroadcasts = {};
+[...state.results, ...state.tonight, ...state.tomorrow, ...state.christmas,
+ ...state.warriorsNext, ...state.warriorsLast].forEach(g => {
+  if (g.broadcasts && g.broadcasts.length) snapBroadcasts[g.id] = g.broadcasts;
+});
 const gameById = {};
 function indexGames(){
   [...state.results, ...state.tonight, ...state.tomorrow, ...state.christmas, ...state.warriorsNext]
@@ -270,10 +295,10 @@ function renderWyniki(){
     html += '<h2>Wyniki — noc ' + esc(fmtDay(games[0].date)) + '</h2><div class="grid" data-results-grid>';
     html += games.map(g => gameCard(g, {clickable: true})).join('');
     html += '</div>';
-    if (idx === 0 && S.nightPerf && S.nightPerf.length) {
+    if (idx === 0 && state.nightPerf.length && state.nightPerfNight === key) {
       html += '<h2>Występy nocy</h2><div class="card"><div class="table-wrap"><table><thead><tr>' +
         '<th>Zawodnik</th><th>Drużyna</th><th>PKT</th><th>ZB</th><th>AS</th><th>PRZ</th><th>BLK</th></tr></thead><tbody>';
-      html += S.nightPerf.map(p => '<tr><td>' + esc(p.name) + '</td><td class="team-cell">' + logoImg(p.abbr) +
+      html += state.nightPerf.map(p => '<tr><td>' + esc(p.name) + '</td><td class="team-cell">' + logoImg(p.abbr) +
         esc(TEAMS[p.abbr] ? TEAMS[p.abbr].name : p.abbr) + '</td><td>' + p.pts + '</td><td>' + p.reb +
         '</td><td>' + p.ast + '</td><td>' + p.stl + '</td><td>' + p.blk + '</td></tr>').join('');
       html += '</tbody></table></div></div>';
@@ -337,7 +362,7 @@ let warriorsSort = {key: 'pts', dir: -1};
 function warriorsPlayersTable(){
   const cols = [['name','Zawodnik'],['pos','Poz.'],['gp','M'],['min','MIN'],['pts','PKT'],['reb','ZB'],
     ['ast','AS'],['stl','PRZ'],['blk','BLK'],['fg','FG%'],['tp','3P%'],['ft','FT%'],['tpm','3PT/m']];
-  const rows = [...S.warriorsPlayers].sort((a, b) => {
+  const rows = [...state.warriorsPlayers].sort((a, b) => {
     const x = a[warriorsSort.key], y = b[warriorsSort.key];
     return (typeof x === 'string' ? x.localeCompare(y) : x - y) * warriorsSort.dir;
   });
@@ -351,8 +376,8 @@ function warriorsPlayersTable(){
     '</td><td>' + p.fg.toFixed(1) + '</td><td>' + p.tp.toFixed(1) + '</td><td>' + p.ft.toFixed(1) +
     '</td><td>' + p.tpm.toFixed(1) + '</td></tr>').join('');
   html += '</tbody></table></div>';
-  const played = new Set(S.warriorsPlayers.map(p => p.name));
-  const notPlayed = S.warriorsRoster.filter(n => !played.has(n));
+  const played = new Set(state.warriorsPlayers.map(p => p.name));
+  const notPlayed = state.warriorsRoster.filter(n => !played.has(n));
   if (notPlayed.length)
     html += '<div class="note" style="margin-top:8px">Jeszcze nie zagrali w tym sezonie: ' + esc(notPlayed.join(', ')) + '.</div>';
   html += '</div>';
@@ -374,7 +399,7 @@ function renderWarriors(){
   html += '<h2>Ostatnie mecze</h2><div class="grid">' +
     state.warriorsLast.slice().reverse().map(g => gameCard(g, {clickable: true})).join('') + '</div>';
   // leader cards
-  const P = S.warriorsPlayers;
+  const P = state.warriorsPlayers;
   const top = k => [...P].sort((a, b) => b[k] - a[k])[0];
   const cards = [['Punkty', top('pts'), 'pts'], ['Zbiórki', top('reb'), 'reb'], ['Asysty', top('ast'), 'ast'],
                  ['Skuteczność z gry', top('fg'), 'fg']];
@@ -383,9 +408,9 @@ function renderWarriors(){
       p[k].toFixed(1) + (k === 'fg' ? '%' : '') + '</div><div class="who">' + esc(p.name) + '</div></div>').join('') + '</div>';
   html += '<div id="warriorsPlayersWrap">' + warriorsPlayersTable() + '</div>';
   html += '<h2>Kontuzje i nieobecni</h2>';
-  html += injuriesTable(S.injuriesFiltered.filter(i => i.abbr === 'GS'), 'Warriors');
-  html += injuriesTable(S.injuriesFiltered.filter(i => i.abbr !== 'GS'), 'Najbliżsi rywale');
-  html += injuriesTable(S.injuriesMajor, 'Ważne nieobecności w lidze');
+  html += injuriesTable(state.injuriesFiltered.filter(i => i.abbr === 'GS'), 'Warriors');
+  html += injuriesTable(state.injuriesFiltered.filter(i => i.abbr !== 'GS'), 'Najbliżsi rywale');
+  html += injuriesTable(state.injuriesMajor, 'Ważne nieobecności w lidze');
   el.innerHTML = html;
   startCountdowns();
 }
@@ -393,7 +418,7 @@ const LEADER_TABS = [['pts','Punkty'],['reb','Zbiórki'],['ast','Asysty'],['stl'
 let leaderTab = 'pts';
 let advSort = {key: 'net', dir: -1};
 function leadersHtml(){
-  const rows = S.leaders[leaderTab] || [];
+  const rows = state.leaders[leaderTab] || [];
   let html = '<div class="tabs">' + LEADER_TABS.map(([k, label]) =>
     '<button type="button" data-leader="' + k + '"' + (leaderTab === k ? ' class="active"' : '') + '>' + label + '</button>').join('') + '</div>';
   html += '<div class="card"><div class="table-wrap"><table><thead><tr><th>#</th><th>Zawodnik</th><th>Drużyna</th><th>Średnia</th><th>Mecze</th></tr></thead><tbody>';
@@ -409,7 +434,7 @@ function leadersHtml(){
 function advancedHtml(){
   const cols = [['abbr','Drużyna'],['ortg','ORtg'],['drtg','DRtg'],['net','NetRtg'],['pace','Tempo'],
     ['efg','eFG%'],['ts','TS%'],['ppg','PKT/m'],['oppg','Tracone/m']];
-  const rows = [...S.advanced].sort((a, b) => {
+  const rows = [...state.advanced].sort((a, b) => {
     const x = a[advSort.key], y = b[advSort.key];
     return (typeof x === 'string' ? x.localeCompare(y) : x - y) * advSort.dir;
   });
@@ -444,7 +469,7 @@ function recordsHtml(){
 }
 function renderLiderzy(){
   const el = $('#page-liderzy');
-  const bestOff = [...S.advanced].sort((a, b) => b.ppg - a.ppg).slice(0, 8);
+  const bestOff = [...state.advanced].sort((a, b) => b.ppg - a.ppg).slice(0, 8);
   let html = '<h2>Liderzy sezonu (średnie na mecz)</h2><div id="leadersWrap">' + leadersHtml() + '</div>';
   html += '<h2>Najlepsze ofensywy (punkty na mecz)</h2><div class="card"><div class="table-wrap"><table><thead><tr><th>#</th><th>Drużyna</th><th>PKT/m</th><th>ORtg</th><th>eFG%</th></tr></thead><tbody>';
   html += bestOff.map((r, i) => '<tr><td>' + (i + 1) + '</td><td class="team-cell">' + logoImg(r.abbr) +
@@ -485,6 +510,7 @@ function showPage(){
   document.querySelectorAll('#mainNav a').forEach(a =>
     a.classList.toggle('active', a.getAttribute('data-page') === page));
   window.scrollTo(0, 0);
+  if (typeof ensurePageLive === 'function') ensurePageLive(page);
 }
 window.addEventListener('hashchange', showPage);
 
@@ -541,7 +567,22 @@ function parseGameLive(ev){
     linescores: (c.linescores || []).map(l => Math.round(parseFloat(l.value))),
     winner: !!c.winner
   });
-  const broadcasts = (comp.broadcasts || []).map(b => ({market: b.market, names: b.names || []}));
+  let broadcasts = [];
+  (comp.geoBroadcasts || []).forEach(b => {
+    const market = ((b.market && b.market.type) || '').toLowerCase();
+    const name = b.media && b.media.shortName;
+    if (!name) return;
+    const ex = broadcasts.find(x => x.market === market);
+    if (ex) { if (!ex.names.includes(name)) ex.names.push(name); }
+    else broadcasts.push({market, names: [name]});
+  });
+  if (!broadcasts.length) {
+    broadcasts = (comp.broadcasts || []).map(b => ({
+      market: typeof b.market === 'string' ? b.market : ((b.market && b.market.type) || '').toLowerCase(),
+      names: (b.names || []).filter(n => n && n !== 'NBA League Pass')
+    })).filter(b => b.names.length);
+  }
+  if (snapBroadcasts[ev.id]) broadcasts = snapBroadcasts[ev.id];
   return {id: ev.id, date: ev.date, status: ev.status.type.name,
     statusDetail: ev.status.type.detail, home: tc(home), away: tc(away),
     broadcasts, venue: comp.venue && comp.venue.fullName};
@@ -558,6 +599,15 @@ function usDateOffset(days){
   const p = n => String(n).padStart(2, '0');
   return '' + now.getFullYear() + p(now.getMonth() + 1) + p(now.getDate());
 }
+function seasonYear(){
+  const now = new Date(new Date().toLocaleString('en-US', {timeZone: 'America/New_York'}));
+  return now.getMonth() >= 8 ? now.getFullYear() + 1 : now.getFullYear();
+}
+async function fetchJson(url){
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(url + ' ' + r.status);
+  return r.json();
+}
 async function liveRefresh(){
   try {
     const [d2, yday, today, tmro] = await Promise.all([
@@ -570,6 +620,10 @@ async function liveRefresh(){
     if (tonightGames.length) state.tonight = tonightGames;
     else if (today.length) state.tonight = today;
     if (tmro.length) state.tomorrow = tmro;
+    if (state.christmas.length) {
+      const xmas = await fetchScoreboard(usDateKey(state.christmas[0].date).replace(/-/g, ''));
+      if (xmas.length) state.christmas = xmas;
+    }
   } catch(e){ /* zostaje migawka */ }
   try {
     const r = await fetch('https://site.api.espn.com/apis/v2/sports/basketball/nba/standings');
@@ -591,7 +645,7 @@ async function liveRefresh(){
     }
   } catch(e){}
   try {
-    const r = await fetch('https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/9/schedule?season=2027');
+    const r = await fetch('https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/9/schedule?season=' + seasonYear());
     if (r.ok) {
       const d = await r.json();
       const games = (d.events || []).map(ev => {
@@ -605,13 +659,16 @@ async function liveRefresh(){
           linescores: (c.linescores || []).map(l => Math.round(parseFloat(l.value != null ? l.value : l.displayValue))),
           winner: !!c.winner
         });
-        const broadcasts = [];
-        (comp.broadcasts || []).forEach(b => {
+        let broadcasts = [];
+        (comp.geoBroadcasts || comp.broadcasts || []).forEach(b => {
           const market = (b.market && b.market.type || '').toLowerCase();
+          const name = b.media && b.media.shortName;
+          if (!name || name === 'NBA League Pass') return;
           const ex = broadcasts.find(x => x.market === market);
-          if (ex) ex.names.push(b.media.shortName);
-          else broadcasts.push({market, names: [b.media.shortName]});
+          if (ex) { if (!ex.names.includes(name)) ex.names.push(name); }
+          else broadcasts.push({market, names: [name]});
         });
+        if (snapBroadcasts[ev.id]) broadcasts = snapBroadcasts[ev.id];
         return {id: ev.id, date: ev.date,
           status: comp.status && comp.status.type ? comp.status.type.name : null,
           statusDetail: comp.status && comp.status.type ? comp.status.type.detail : null,
@@ -630,6 +687,294 @@ async function liveRefresh(){
   showPage();
 }
 
+/* ---------- sekcje migawkowe pobierane na żywo ----------
+   Liderzy, statystyki zaawansowane, gracze Warriors, kontuzje i występy nocy
+   pobierają się z ESPN w przeglądarce (leniwe, przy wejściu na podstronę).
+   Migawka data.js zostaje jako fallback: przy błędzie pobrania albo
+   niekompletnych danych strona pokazuje dane z migawki, nigdy pustych pól.
+   W migawce zostają tylko: rekordy sezonu i linie TV PL (plany Satkurier). */
+const COMMON = 'https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba';
+const SITE = 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba';
+let coreDone = Promise.resolve();
+const liveOnce = {};
+function once(key, fn){
+  if (!liveOnce[key]) liveOnce[key] = fn().catch(() => {});
+  return liveOnce[key];
+}
+function rerender(page){
+  if (document.querySelector('#page-' + page + ' .bs-panel')) return; // nie zamykaj otwartego box score
+  ({wyniki: renderWyniki, dzis: renderDzis, tabela: renderTabela,
+    warriors: renderWarriors, liderzy: renderLiderzy})[page]();
+  refreshLogos();
+}
+function lastNightFinals(){
+  const finals = state.results.filter(g => g.status === 'STATUS_FINAL');
+  if (!finals.length) return {night: null, games: []};
+  const night = finals.map(g => usDateKey(g.date)).sort().reverse()[0];
+  return {night, games: finals.filter(g => usDateKey(g.date) === night)};
+}
+async function fetchBoxes(games){
+  const boxes = {}; let i = 0;
+  async function worker(){
+    while (i < games.length) {
+      const g = games[i++];
+      const b = await fetchBoxScore(g);
+      if (b) boxes[g.id] = b;
+    }
+  }
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  return boxes;
+}
+async function liveNightPerf(){
+  await coreDone;
+  const {night, games} = lastNightFinals();
+  if (!night || !games.length) return;
+  if (night === state.nightPerfNight && state.nightPerf.length) return;
+  const boxes = await fetchBoxes(games);
+  if (Object.keys(boxes).length < games.length) return; // niekompletne — zostaje migawka
+  const perf = [];
+  games.forEach(g => boxes[g.id].teams.forEach(tm => tm.players.forEach(p => {
+    const s = p.stats;
+    perf.push({name: p.name, abbr: tm.abbr, pts: parseInt(s.PTS, 10) || 0,
+      reb: parseInt(s.REB, 10) || 0, ast: parseInt(s.AST, 10) || 0,
+      stl: parseInt(s.STL, 10) || 0, blk: parseInt(s.BLK, 10) || 0});
+  })));
+  if (!perf.length) return;
+  state.nightPerf = perf.sort((a, b) => b.pts - a.pts).slice(0, 8);
+  state.nightPerfNight = night;
+  rerender('wyniki');
+}
+/* Opóźnienie statystyk ESPN rano: endpointy statystyk potrafią nie zawierać
+   ostatniej nocy. Wykrywamy je per drużyna (gp z byteam < mecze z tabeli)
+   i doliczamy ostatnią noc z box score'ów, jak w augment.py. */
+let lagCtxPromise = null;
+function lagContext(){
+  if (!lagCtxPromise) lagCtxPromise = (async () => {
+    await coreDone;
+    const {night, games} = lastNightFinals();
+    const standGames = {};
+    Object.values(state.standings).flat().forEach(r => { standGames[r.abbr] = r.w + r.l; });
+    const played = new Set();
+    games.forEach(g => { played.add(g.away.abbr); played.add(g.home.abbr); });
+    return {night, games, standGames, played, boxline: null, teamBox: null};
+  })();
+  return lagCtxPromise;
+}
+async function lagBoxes(ctx, lagTeams){
+  if (ctx.boxline) return [...lagTeams].every(ab => ctx.teamBox[ab]);
+  const games = ctx.games.filter(g => lagTeams.has(g.away.abbr) || lagTeams.has(g.home.abbr));
+  const boxes = await fetchBoxes(games);
+  ctx.boxline = {}; ctx.teamBox = {};
+  games.forEach(g => {
+    const b = boxes[g.id];
+    if (!b) return;
+    b.teams.forEach(tm => {
+      const opp = b.teams.find(t => t.abbr !== tm.abbr);
+      ctx.teamBox[tm.abbr] = {
+        teamStats: tm.teamStats, oppStats: opp ? opp.teamStats : {},
+        myScore: g.home.abbr === tm.abbr ? g.home.score : g.away.score,
+        oppScore: g.home.abbr === tm.abbr ? g.away.score : g.home.score
+      };
+      tm.players.forEach(p => { ctx.boxline[p.name] = {abbr: tm.abbr, stats: p.stats}; });
+    });
+  });
+  return [...lagTeams].every(ab => ctx.teamBox[ab]);
+}
+let byteamPromise = null;
+function fetchByteam(){
+  if (!byteamPromise) byteamPromise = (async () => {
+    const d = await fetchJson(COMMON + '/statistics/byteam?region=us&lang=en&contentorigin=espn' +
+      '&limit=50&season=' + seasonYear() + '&seasontype=2');
+    const names = {};
+    d.categories.forEach(c => { if (c.names && !names[c.name]) names[c.name] = c.names; });
+    const pick = o => ({fga: o.fieldGoalsAttempted || 0, fgm: o.fieldGoalsMade || 0,
+      tpm: o.threePointFieldGoalsMade || 0, fta: o.freeThrowsAttempted || 0,
+      oreb: o.offensiveRebounds || 0, tov: o.turnovers || 0, pts: o.points || 0});
+    return d.teams.map(t => {
+      const cats = {};
+      t.categories.forEach(c => {
+        const vals = {};
+        (names[c.name] || []).forEach((n, i) => { vals[n] = c.values[i]; });
+        cats[c.name + '|' + (c.splitId || '0')] = vals;
+      });
+      return {abbr: t.team.abbreviation,
+        gp: cats['general|0'].gamesPlayed,
+        own: pick(cats['offensive|0']), opp: pick(cats['offensive|900'])};
+    });
+  })();
+  return byteamPromise;
+}
+async function lagTeamsFor(ctx, rawTeams){
+  const lag = new Set(rawTeams
+    .filter(r => r.gp < (ctx.standGames[r.abbr] || 0) && ctx.played.has(r.abbr))
+    .map(r => r.abbr));
+  if (lag.size && !(await lagBoxes(ctx, lag))) return null; // brak box score'ów — zostaje migawka
+  return lag;
+}
+function addTeamStats(dst, ts, score){
+  const fg = (ts['fieldGoalsMade-fieldGoalsAttempted'] || '0-0').split('-').map(Number);
+  const tp = (ts['threePointFieldGoalsMade-threePointFieldGoalsAttempted'] || '0-0').split('-').map(Number);
+  const ft = (ts['freeThrowsMade-freeThrowsAttempted'] || '0-0').split('-').map(Number);
+  dst.fgm += fg[0] || 0; dst.fga += fg[1] || 0; dst.tpm += tp[0] || 0;
+  dst.fta += ft[1] || 0; dst.oreb += parseInt(ts.offensiveRebounds, 10) || 0;
+  dst.tov += parseInt(ts.turnovers, 10) || 0; dst.pts += score || 0;
+}
+async function liveAdvanced(){
+  const ctx = await lagContext();
+  const raw = await fetchByteam();
+  if (raw.length !== 30) return;
+  const lag = await lagTeamsFor(ctx, raw);
+  if (!lag) return;
+  const r1 = x => Math.round(x * 10) / 10;
+  const rows = raw.map(r => {
+    const own = {...r.own}, opp = {...r.opp};
+    let gp = r.gp;
+    if (lag.has(r.abbr)) {
+      const tb = ctx.teamBox[r.abbr];
+      addTeamStats(own, tb.teamStats, tb.myScore);
+      addTeamStats(opp, tb.oppStats, tb.oppScore);
+      gp += 1;
+    }
+    const poss = own.fga + 0.44 * own.fta - own.oreb + own.tov;
+    const oposs = opp.fga + 0.44 * opp.fta - opp.oreb + opp.tov;
+    if (!gp || !poss || !oposs || !own.fga) return null;
+    const ortg = 100 * own.pts / poss, drtg = 100 * opp.pts / oposs;
+    return {abbr: r.abbr, gp, ppg: r1(own.pts / gp), ortg: r1(ortg), drtg: r1(drtg),
+      net: r1(ortg - drtg), pace: r1(poss / gp),
+      efg: r1(100 * (own.fgm + 0.5 * own.tpm) / own.fga),
+      ts: r1(100 * own.pts / (2 * (own.fga + 0.44 * own.fta))),
+      oppg: r1(opp.pts / gp)};
+  });
+  if (rows.some(r => !r || Object.values(r).some(v => typeof v === 'number' && !isFinite(v)))) return;
+  state.advanced = rows;
+  rerender('liderzy');
+}
+const LEADER_CATS = [['pts','offensive.avgPoints','avgPoints','PTS'],
+  ['reb','general.avgRebounds','avgRebounds','REB'],
+  ['ast','offensive.avgAssists','avgAssists','AST'],
+  ['stl','defensive.avgSteals','avgSteals','STL'],
+  ['blk','defensive.avgBlocks','avgBlocks','BLK'],
+  ['tpm','offensive.avgThreePointFieldGoalsMade','avgThreePointFieldGoalsMade','3PT']];
+async function liveLeaders(){
+  const ctx = await lagContext();
+  const lag = await lagTeamsFor(ctx, await fetchByteam());
+  if (!lag) return;
+  const results = await Promise.all(LEADER_CATS.map(async ([key, sort, field, boxk]) => {
+    const d = await fetchJson(COMMON + '/statistics/byathlete?region=us&lang=en&contentorigin=espn' +
+      '&isqualified=true&limit=25&sort=' + sort + ':desc&season=' + seasonYear() + '&seasontype=2');
+    const catnames = {};
+    d.categories.forEach(c => { catnames[c.name] = c.names; });
+    const catname = sort.split('.')[0];
+    const rows = d.athletes.map(a => {
+      const cats = {};
+      a.categories.forEach(c => {
+        cats[c.name] = {};
+        catnames[c.name].forEach((n, i) => { cats[c.name][n] = c.values[i]; });
+      });
+      const ab = S.id2abbr[String(a.athlete.teamId)];
+      let gp = cats.general.gamesPlayed;
+      let total = cats[catname][field] * gp;
+      const bl = ctx.boxline && ctx.boxline[a.athlete.displayName];
+      if (lag.has(ab) && bl && bl.abbr === ab) {
+        total += boxk === '3PT'
+          ? parseInt((bl.stats['3PT'] || '0-0').split('-')[0], 10) || 0
+          : parseInt(bl.stats[boxk], 10) || 0;
+        gp += 1;
+      }
+      return {name: a.athlete.displayName, teamId: a.athlete.teamId, value: total / gp, gp};
+    });
+    return [key, rows.sort((x, y) => y.value - x.value).slice(0, 10)];
+  }));
+  const leaders = Object.fromEntries(results);
+  if (LEADER_CATS.some(([k]) => !leaders[k] || leaders[k].length < 10 ||
+      leaders[k].some(r => !isFinite(r.value) || !r.gp))) return;
+  state.leaders = leaders;
+  rerender('liderzy');
+}
+async function liveWarriorsPlayers(){
+  const ctx = await lagContext();
+  const lag = await lagTeamsFor(ctx, await fetchByteam());
+  if (!lag) return;
+  const roster = await fetchJson(SITE + '/teams/9/roster');
+  const athletes = roster.athletes || [];
+  if (athletes.length < 10) return;
+  const season = seasonYear();
+  const players = await Promise.all(athletes.map(async a => {
+    try {
+      const d = await fetchJson(COMMON + '/athletes/' + a.id +
+        '/stats?region=us&lang=en&contentorigin=espn&season=' + season + '&seasontype=2');
+      const cat = {};
+      d.categories.forEach(c => {
+        const row = (c.statistics || []).find(s => s.season.year === season && String(s.teamId) === '9');
+        if (row) { cat[c.name] = {}; c.names.forEach((n, i) => { cat[c.name][n] = row.stats[i]; }); }
+      });
+      if (!cat.averages || !cat.totals) return null;
+      const gp = parseInt(cat.averages.gamesPlayed, 10) || 0;
+      if (!gp) return null;
+      const madeAtt = v => (v || '0-0').split('-').map(Number);
+      const [fgm, fga] = madeAtt(cat.totals['fieldGoalsMade-fieldGoalsAttempted']);
+      const [tpm, tpa] = madeAtt(cat.totals['threePointFieldGoalsMade-threePointFieldGoalsAttempted']);
+      const [ftm, fta] = madeAtt(cat.totals['freeThrowsMade-freeThrowsAttempted']);
+      const tot = {gp, min: (parseFloat(cat.averages.avgMinutes) || 0) * gp,
+        pts: parseFloat(cat.totals.points) || 0, reb: parseFloat(cat.totals.totalRebounds) || 0,
+        ast: parseFloat(cat.totals.assists) || 0, stl: parseFloat(cat.totals.steals) || 0,
+        blk: parseFloat(cat.totals.blocks) || 0, fgm, fga, tpm, tpa, ftm, fta};
+      const bl = ctx.boxline && ctx.boxline[a.displayName];
+      if (lag.has('GS') && bl && bl.abbr === 'GS') {
+        const st = bl.stats;
+        tot.gp += 1; tot.min += parseFloat(st.MIN) || 0;
+        [['pts','PTS'],['reb','REB'],['ast','AST'],['stl','STL'],['blk','BLK']]
+          .forEach(([k, bk]) => { tot[k] += parseInt(st[bk], 10) || 0; });
+        [['fgm','fga','FG'],['tpm','tpa','3PT'],['ftm','fta','FT']].forEach(([mk, ak, bk]) => {
+          const [m, at] = madeAtt(st[bk]); tot[mk] += m || 0; tot[ak] += at || 0;
+        });
+      }
+      const g = tot.gp;
+      return {name: a.displayName, pos: a.position && a.position.abbreviation, gp: g,
+        min: tot.min / g, pts: tot.pts / g, reb: tot.reb / g, ast: tot.ast / g,
+        stl: tot.stl / g, blk: tot.blk / g,
+        fg: tot.fga ? 100 * tot.fgm / tot.fga : 0,
+        tp: tot.tpa ? 100 * tot.tpm / tot.tpa : 0,
+        ft: tot.fta ? 100 * tot.ftm / tot.fta : 0, tpm: tot.tpm / g};
+    } catch(e){ return null; }
+  }));
+  const played = players.filter(Boolean);
+  if (played.length < 10) return;
+  state.warriorsPlayers = played.sort((x, y) => y.pts - x.pts);
+  state.warriorsRoster = athletes.map(a => a.displayName);
+  rerender('warriors');
+}
+const MAJOR_INJURIES = new Set(['Cade Cunningham','Paolo Banchero','Franz Wagner','Scottie Barnes',
+  'Kawhi Leonard',"De'Aaron Fox",'Damian Lillard','Jalen Williams','Chet Holmgren',
+  'Jalen Johnson','CJ McCollum']);
+async function liveInjuries(){
+  await coreDone;
+  const d = await fetchJson(SITE + '/injuries');
+  if (!d.injuries || d.injuries.length < 30) return;
+  const inj = [];
+  d.injuries.forEach(ti => {
+    const ab = S.id2abbr[String(ti.id)];
+    if (!ab) return;
+    (ti.injuries || []).forEach(i => {
+      const det = i.details || {};
+      inj.push({abbr: ab, name: i.athlete.displayName, status: i.status,
+        type: det.type, returnDate: det.returnDate,
+        comment: i.shortComment || i.longComment});
+    });
+  });
+  const opp = new Set(state.warriorsNext.slice(0, 5)
+    .map(g => g.away.abbr === 'GS' ? g.home.abbr : g.away.abbr));
+  state.injuriesFiltered = inj.filter(i => i.abbr === 'GS' || opp.has(i.abbr));
+  state.injuriesMajor = inj.filter(i => MAJOR_INJURIES.has(i.name) && i.status === 'Out');
+  rerender('warriors');
+}
+function ensurePageLive(page){
+  if (page === 'wyniki') once('nightPerf', liveNightPerf);
+  else if (page === 'liderzy') { once('leaders', liveLeaders); once('advanced', liveAdvanced); }
+  else if (page === 'warriors') { once('warriorsPlayers', liveWarriorsPlayers); once('injuries', liveInjuries); }
+}
+
 renderAll();
 showPage();
-liveRefresh();
+coreDone = liveRefresh();
+coreDone.then(() => once('nightPerf', liveNightPerf));
