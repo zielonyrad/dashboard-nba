@@ -265,7 +265,8 @@ const state = {
   warriorsPlayers: S.warriorsPlayers,
   warriorsRoster: S.warriorsRoster,
   injuriesFiltered: S.injuriesFiltered,
-  injuriesMajor: S.injuriesMajor
+  injuriesMajor: S.injuriesMajor,
+  records: S.records
 };
 // zweryfikowane ręcznie kanały USA z migawki (nadpisania ESPN) — zachowujemy je przy odświeżeniu na żywo
 const snapBroadcasts = {};
@@ -456,7 +457,7 @@ function recordsHtml(){
   cats.forEach(([k, label]) => {
     html += '<div class="card"><h3 style="margin-top:0">' + label + ' w jednym meczu</h3>' +
       '<div class="table-wrap"><table><thead><tr><th>#</th><th>Zawodnik</th><th>' + label + '</th><th>Mecz</th><th>Data</th></tr></thead><tbody>';
-    html += (S.records[k] || []).map((r, i) => {
+    html += (state.records[k] || []).map((r, i) => {
       const d = r.date;
       const datePl = d.slice(6, 8) + '.' + d.slice(4, 6) + '.' + d.slice(0, 4);
       return '<tr><td>' + (i + 1) + '</td><td>' + esc(r.name) + '</td><td><strong>' + r[k] + '</strong></td>' +
@@ -692,7 +693,8 @@ async function liveRefresh(){
    pobierają się z ESPN w przeglądarce (leniwe, przy wejściu na podstronę).
    Migawka data.js zostaje jako fallback: przy błędzie pobrania albo
    niekompletnych danych strona pokazuje dane z migawki, nigdy pustych pól.
-   W migawce zostają tylko: rekordy sezonu i linie TV PL (plany Satkurier). */
+   Rekordy sezonu: baza top 5 z migawki + doliczanie na żywo nocy po dacie
+   migawki (liveRecords). W migawce zostają tylko linie TV PL (plany Satkurier). */
 const COMMON = 'https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba';
 const SITE = 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba';
 let coreDone = Promise.resolve();
@@ -968,9 +970,78 @@ async function liveInjuries(){
   state.injuriesMajor = inj.filter(i => MAJOR_INJURIES.has(i.name) && i.status === 'Out');
   rerender('warriors');
 }
+/* Rekordy sezonu na żywo: migawka zawiera top 5 do swojej daty (generatedAt).
+   Dociągamy scoreboardy i box score'y wszystkich zakończonych meczów po
+   tej dacie (prefiltr po liderach meczu odpada: scoreboard nie niesie
+   bloków, więc rekord bloków mógłby umknąć). Wynik scalany z bazą,
+   duplikaty (mecze już w migawce) odrzucane po kluczu zawodnik+data+linia.
+   Limit 21 dni wstecz chroni przed lawiną requestów przy bardzo starej
+   migawce; przy codziennym odświeżaniu migawki zakres to 1-2 noce
+   (~10-20 box score'ów, leniwie przy wejściu na Liderzy). */
+async function liveRecords(){
+  await coreDone;
+  const base = S.records;
+  if (!base || !S.generatedAt) return;
+  const cats = ['pts','reb','ast','blk'];
+  const dayMs = 86400000;
+  const startKey = usDateKey(new Date(new Date(S.generatedAt).getTime() - 2 * dayMs).toISOString());
+  const todayKey = usDateKey(new Date().toISOString());
+  let start = new Date(startKey + 'T12:00:00Z');
+  const end = new Date(todayKey + 'T12:00:00Z');
+  if ((end - start) / dayMs > 21) start = new Date(end.getTime() - 21 * dayMs);
+  const days = [];
+  for (let d = new Date(start); d <= end; d = new Date(d.getTime() + dayMs)) {
+    days.push(d.toISOString().slice(0, 10).replace(/-/g, ''));
+  }
+  const boards = await Promise.all(days.map(ds =>
+    fetchJson(SITE + '/scoreboard?dates=' + ds + '&limit=50')
+      .then(d => ({ds, events: d.events || []})).catch(() => null)));
+  if (boards.some(b => !b)) return; // niekompletne — zostaje migawka
+  const cand = [];
+  boards.forEach(({ds, events}) => events.forEach(ev => {
+    if (!ev.status || ev.status.type.name !== 'STATUS_FINAL') return;
+    cand.push({game: parseGameLive(ev), ds});
+  }));
+  const uniq = [...new Map(cand.map(c => [c.game.id, c])).values()];
+  if (!uniq.length) return;
+  const boxes = await fetchBoxes(uniq.map(c => c.game));
+  if (Object.keys(boxes).length < uniq.length) return;
+  const seen = new Set();
+  cats.forEach(k => (base[k] || []).forEach(r =>
+    seen.add([r.name, r.date, r.abbr, r.pts, r.reb, r.ast, r.blk].join('|'))));
+  const lines = [];
+  uniq.forEach(({game, ds}) => {
+    const box = boxes[game.id];
+    box.teams.forEach(tm => {
+      const opp = tm.abbr === game.away.abbr ? game.home.abbr : game.away.abbr;
+      const score = tm.abbr === game.away.abbr
+        ? game.away.score + ':' + game.home.score
+        : game.home.score + ':' + game.away.score;
+      tm.players.forEach(p => {
+        const st = p.stats;
+        const line = {name: p.name, abbr: tm.abbr, opp, score, date: ds,
+          min: parseFloat(st.MIN) || 0,
+          pts: parseInt(st.PTS, 10) || 0, reb: parseInt(st.REB, 10) || 0,
+          ast: parseInt(st.AST, 10) || 0, stl: parseInt(st.STL, 10) || 0,
+          blk: parseInt(st.BLK, 10) || 0, fg: st.FG, tp: st['3PT']};
+        const key = [line.name, line.date, line.abbr, line.pts, line.reb, line.ast, line.blk].join('|');
+        if (!seen.has(key)) { seen.add(key); lines.push(line); }
+      });
+    });
+  });
+  if (!lines.length) return;
+  const merged = {};
+  cats.forEach(k => {
+    merged[k] = [...(base[k] || []), ...lines]
+      .sort((a, b) => b[k] - a[k] || a.min - b.min).slice(0, 5);
+  });
+  state.records = merged;
+  rerender('liderzy');
+}
+
 function ensurePageLive(page){
   if (page === 'wyniki') once('nightPerf', liveNightPerf);
-  else if (page === 'liderzy') { once('leaders', liveLeaders); once('advanced', liveAdvanced); }
+  else if (page === 'liderzy') { once('leaders', liveLeaders); once('advanced', liveAdvanced); once('records', liveRecords); }
   else if (page === 'warriors') { once('warriorsPlayers', liveWarriorsPlayers); once('injuries', liveInjuries); }
 }
 
