@@ -1,0 +1,35 @@
+name: Dashboard NBA — codziennie odświeżenie danych
+
+on:
+  schedule:
+    - cron: '37 5 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dashboard-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Odśwież data.js (ESPN + rekordy + TV PL)
+        run: python3 tools/refresh.py
+      - name: Commit i push, jeśli coś się zmieniło
+        run: |
+          git config user.name "dashboard-nba-bot"
+          git config user.email "actions@github.com"
+          git add data.js index.html
+          if git diff --cached --quiet; then
+            echo "Brak zmian."
+          else
+            git commit -m "Dashboard NBA: automatyczne odświeżenie danych"
+            git push
+          fi
