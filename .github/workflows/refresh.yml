@@ -2,7 +2,9 @@ name: Dashboard NBA — codziennie odświeżenie danych
 
 on:
   schedule:
-    - cron: '37 5 * * *'
+    - cron: '17 5 * * *'
+    - cron: '17 6 * * *'
+    - cron: '17 7 * * *'
   workflow_dispatch: {}
 
 permissions:
@@ -17,12 +19,28 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+      - name: Czy dziś już odświeżono
+        id: check
+        run: |
+          TODAY=$(date -u +%F)
+          LAST=$(git log -5 --author="dashboard-nba-bot" --format=%cs | head -1)
+          if [ "$LAST" = "$TODAY" ] && [ "${{ github.event_name }}" = "schedule" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Dziś już odświeżono ($LAST), pomijam."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-python@v5
+        if: steps.check.outputs.skip != 'true'
         with:
           python-version: '3.12'
       - name: Odśwież data.js (ESPN + rekordy + TV PL)
+        if: steps.check.outputs.skip != 'true'
         run: python3 tools/refresh.py
       - name: Commit i push, jeśli coś się zmieniło
+        if: steps.check.outputs.skip != 'true'
         run: |
           git config user.name "dashboard-nba-bot"
           git config user.email "actions@github.com"
