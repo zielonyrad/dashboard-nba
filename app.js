@@ -96,7 +96,7 @@ function gameCard(g, opts){
   if (live) when += ' · <span class="badge gold">NA ŻYWO</span> ' + esc(g.statusDetail || '');
   const aw = done && g.away.score > g.home.score, hw = done && g.home.score > g.away.score;
   let html = '<div class="game' + (opts.clickable ? ' clickable' : '') + '"' +
-    (opts.clickable ? ' data-game="' + esc(g.id) + '" role="button" tabindex="0" title="Pokaż box score"' : '') + '>';
+    (opts.clickable ? ' data-game="' + esc(g.id) + '" title="Pokaż opis meczu"' : '') + '>';
   html += '<div class="when"><span>' + when + '</span>' + (opts.badge ? '<span class="badge gold">' + esc(opts.badge) + '</span>' : '') + '</div>';
   html += teamRow(g.away, done || live, aw, done);
   html += teamRow(g.home, done || live, hw, done);
@@ -105,6 +105,12 @@ function gameCard(g, opts){
     html += tvLine(g);
     html += '<div class="preview-row"><button class="preview-btn" type="button" data-preview="' +
       esc(g.id) + '">Zapowiedź meczu</button></div>';
+  }
+  if (done) {
+    html += '<div class="game-actions">' +
+      [['opis','Opis'],['boxscore','Boxscore'],['skrot','Skrót meczu']].map(([v, label]) =>
+        '<button class="game-btn" type="button" data-game-action="' + v +
+        '" data-game-id="' + esc(g.id) + '">' + label + '</button>').join('') + '</div>';
   }
   html += '</div>';
   return html;
@@ -151,14 +157,21 @@ const CMP_ROWS = [
   ['Straty', 'totalTurnovers'], ['Punkty z kontry', 'fastBreakPoints'],
   ['Punkty z pomalowanego', 'pointsInPaint'], ['Największe prowadzenie', 'largestLead']
 ];
-function boxScoreHtml(game, box){
-  let html = '<div class="bs-head"><h3>' + esc(game.away.name) + ' ' + game.away.score + ' : ' +
+function panelHead(game){
+  return '<div class="bs-head"><h3>' + esc(game.away.name) + ' ' + game.away.score + ' : ' +
     game.home.score + ' ' + esc(game.home.name) + '</h3>' +
     '<button class="close-btn" type="button" data-close-bs>Zamknij</button></div>';
+}
+function opisHtml(game, box){
+  const a = box.teams.find(t => t.abbr === game.away.abbr) || box.teams[0];
+  const h = box.teams.find(t => t.abbr === game.home.abbr) || box.teams[1];
+  return panelHead(game) + recapHtml(game, box, a, h);
+}
+function boxScoreHtml(game, box){
+  let html = panelHead(game);
   // line score
   const a = box.teams.find(t => t.abbr === game.away.abbr) || box.teams[0];
   const h = box.teams.find(t => t.abbr === game.home.abbr) || box.teams[1];
-  html += recapHtml(game, box, a, h);
   if (a && h && a.linescores.length) {
     const labels = a.linescores.map((_, i) => i < 4 ? 'Q' + (i + 1) : 'OT' + (i - 3));
     html += '<div class="table-wrap"><table><thead><tr><th></th>' + labels.map(l => '<th>' + l + '</th>').join('') +
@@ -213,6 +226,7 @@ function parseSummaryLive(d, id){
   const art = d.article || {};
   if (art.type === 'Recap' && art.links && art.links.web && art.links.web.href)
     box.articleUrl = art.links.web.href;
+  box.highlight = pickHighlight(d.videos);
   box.flow = flowFromPlays(d.plays);
   box.series = seriesFromSummary(d.seasonseries);
   const lines = {};
@@ -239,6 +253,101 @@ function parseSummaryLive(d, id){
   });
   return box;
 }
+
+/* Skrót meczu: ESPN summary niesie listę klipów; właściwy skrót całego meczu
+   ma nagłówek „...: Game Highlights” (tracking.coverageType „Final Game
+   Highlight”), ok. 70-90 s, z bezpośrednim mp4 i HLS na CDN Akamai
+   (CORS *, bez tokenu w adresie). Pojedynczych akcji nie pokazujemy jako
+   skrótu — gdy ESPN nie opublikował skrótu, panel mówi to wprost i daje
+   linki zewnętrzne (YouTube/ESPN). */
+function pickHighlight(videos){
+  const cands = (videos || []).filter(v => {
+    const head = (v.headline || '').toLowerCase();
+    const cov = ((v.tracking && v.tracking.coverageType) || '').toLowerCase();
+    return head.includes('game highlights') || cov.includes('game highlight');
+  }).map(v => {
+    const src = (v.links && v.links.source) || {};
+    return {title: v.headline, duration: v.duration || null,
+      thumbnail: v.thumbnail || null,
+      mp4: (src.HD && src.HD.href) || src.href || null,
+      hls: (src.HLS && src.HLS.href) || null,
+      web: (v.links && v.links.web && v.links.web.href) || null};
+  }).filter(v => v.mp4 || v.hls);
+  if (!cands.length) return null;
+  return cands.sort((x, y) => (y.duration || 0) - (x.duration || 0))[0];
+}
+function fmtDuration(sec){
+  if (!sec) return '';
+  return Math.floor(sec / 60) + ':' + String(Math.round(sec % 60)).padStart(2, '0');
+}
+function youtubeSearchUrl(game){
+  const d = new Intl.DateTimeFormat('en-US', {timeZone: 'America/New_York',
+    month: 'long', day: 'numeric', year: 'numeric'}).format(new Date(game.date));
+  const q = game.away.name + ' vs ' + game.home.name + ' highlights ' + d;
+  return 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q);
+}
+function skrotHtml(game, box){
+  let html = panelHead(game);
+  const hl = box && box.highlight;
+  if (hl) {
+    html += '<div class="skrot"><h3>Skrót meczu</h3>' +
+      '<p class="skrot-title">' + esc(hl.title) +
+      (hl.duration ? ' · ' + fmtDuration(hl.duration) : '') + '</p>' +
+      '<div class="video-wrap"><video controls preload="none" playsinline' +
+      (hl.thumbnail ? ' poster="' + esc(hl.thumbnail) + '"' : '') +
+      (hl.hls ? ' data-hls="' + esc(hl.hls) + '"' : '') + '>' +
+      (hl.mp4 ? '<source src="' + esc(hl.mp4) + '" type="video/mp4">' : '') +
+      '</video></div>' +
+      '<p class="skrot-links">Jeśli odtwarzacz nie działa w Twojej sieci: ' +
+      (hl.web ? '<a href="' + esc(hl.web) + '" target="_blank" rel="noopener">skrót na ESPN</a> · ' : '') +
+      '<a href="' + esc(youtubeSearchUrl(game)) + '" target="_blank" rel="noopener">szukaj skrótu na YouTube</a></p></div>';
+  } else {
+    html += '<div class="skrot"><h3>Skrót meczu</h3>' +
+      '<p>ESPN nie opublikował skrótu wideo tego meczu.</p>' +
+      '<p class="skrot-links"><a href="' + esc(youtubeSearchUrl(game)) +
+      '" target="_blank" rel="noopener">Szukaj skrótu na YouTube</a>' +
+      (box && box.articleUrl
+        ? ' · <a href="' + esc(box.articleUrl) + '" target="_blank" rel="noopener">opis meczu na ESPN</a>'
+        : '') + '</p></div>';
+  }
+  return html;
+}
+/* HLS: Safari gra natywnie, Chrome/Android potrzebuje hls.js (ładowany
+   leniwie dopiero po otwarciu skrótu); przy błędzie zostaje progresywny mp4. */
+let hlsLibPromise = null;
+function loadHlsLib(){
+  if (window.Hls) return Promise.resolve(window.Hls);
+  if (!hlsLibPromise) hlsLibPromise = new Promise(resolve => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js';
+    sc.onload = () => resolve(window.Hls || null);
+    sc.onerror = () => resolve(null);
+    document.head.appendChild(sc);
+  });
+  return hlsLibPromise;
+}
+async function attachVideo(panel){
+  const video = panel.querySelector('video[data-hls]');
+  if (!video) return;
+  const hlsUrl = video.getAttribute('data-hls');
+  if (video.canPlayType('application/vnd.apple.mpegurl')) {
+    video.src = hlsUrl;
+    return;
+  }
+  const Hls = await loadHlsLib();
+  if (!panel.isConnected || !Hls || !Hls.isSupported()) return; // zostaje mp4
+  const hls = new Hls({maxBufferLength: 30});
+  panel._hls = hls;
+  hls.loadSource(hlsUrl);
+  hls.attachMedia(video);
+}
+function destroyPanel(panel){
+  if (panel._hls) { try { panel._hls.destroy(); } catch(e){} panel._hls = null; }
+  const video = panel.querySelector('video');
+  if (video) { try { video.pause(); } catch(e){} }
+  panel.remove();
+}
+
 const boxCache = {};
 async function fetchBoxScore(game){
   if (boxCache[game.id]) return boxCache[game.id];
@@ -854,9 +963,18 @@ document.addEventListener('click', async e => {
   if (closeBtn) {
     const panel = closeBtn.closest('.bs-panel');
     const pid = panel.getAttribute('data-for');
-    panel.remove();
+    const scope = panel.parentElement;
+    destroyPanel(panel);
+    if (scope) scope.querySelectorAll('[data-game-id="' + pid + '"]')
+      .forEach(b => b.classList.remove('active'));
     document.querySelectorAll('[data-preview="' + pid + '"]')
       .forEach(b => { b.textContent = 'Zapowiedź meczu'; });
+    return;
+  }
+  const actionBtn = e.target.closest('[data-game-action]');
+  if (actionBtn) {
+    const card = actionBtn.closest('.game');
+    if (card) toggleGamePanel(card, actionBtn.getAttribute('data-game-action'));
     return;
   }
   const previewBtn = e.target.closest('[data-preview]');
@@ -876,17 +994,14 @@ document.addEventListener('click', async e => {
     $('#warriorsPlayersWrap').innerHTML = warriorsPlayersTable(); return;
   }
   const card = e.target.closest('[data-game]');
-  if (card) toggleBoxScore(card);
-});
-document.addEventListener('keydown', e => {
-  if (e.key === 'Enter' && e.target.matches && e.target.matches('[data-game]')) toggleBoxScore(e.target);
+  if (card) toggleGamePanel(card, 'opis');
 });
 async function togglePreview(btn){
   const id = btn.getAttribute('data-preview');
   const anchor = btn.closest('.game, .hero');
   if (!anchor) return;
   const existing = anchor.parentElement.querySelector('.preview-panel[data-for="' + id + '"]');
-  if (existing) { existing.remove(); btn.textContent = 'Zapowiedź meczu'; return; }
+  if (existing) { destroyPanel(existing); btn.textContent = 'Zapowiedź meczu'; return; }
   const game = gameById[id];
   if (!game) return;
   const panel = document.createElement('div');
@@ -901,23 +1016,58 @@ async function togglePreview(btn){
     previewHtml(game, data);
   refreshLogos();
 }
-async function toggleBoxScore(card){
+/* Panel meczu rozegranego: widoki Opis / Boxscore / Skrót meczu.
+   Kliknięcie kafelka poza przyciskami otwiera Opis. Aktywny przycisk jest
+   wyróżniony; ponowne kliknięcie aktywnego widoku zwija panel, a przełączanie
+   widoków nie pobiera danych od nowa (boxCache). */
+function markActiveBtn(card, view){
+  card.querySelectorAll('[data-game-action]').forEach(b =>
+    b.classList.toggle('active', !!view && b.getAttribute('data-game-action') === view));
+}
+function renderGamePanel(panel, game, box, view){
+  if (panel._hls) { try { panel._hls.destroy(); } catch(e){} panel._hls = null; }
+  panel.dataset.view = view;
+  if (!box) {
+    panel.innerHTML = panelHead(game) +
+      '<div class="note">Dane meczu chwilowo niedostępne.</div>';
+    return;
+  }
+  panel.innerHTML = view === 'opis' ? opisHtml(game, box)
+    : view === 'skrot' ? skrotHtml(game, box)
+    : boxScoreHtml(game, box);
+  refreshLogos();
+  if (view === 'skrot') attachVideo(panel);
+}
+async function toggleGamePanel(card, view){
   const id = card.getAttribute('data-game');
-  const existing = card.parentElement.querySelector('.bs-panel[data-for="' + id + '"]');
-  if (existing) { existing.remove(); return; }
+  const existing = card.parentElement.querySelector(
+    '.bs-panel[data-for="' + id + '"]:not(.preview-panel)');
+  if (existing) {
+    if (existing.dataset.view === view) {
+      destroyPanel(existing);
+      markActiveBtn(card, null);
+      return;
+    }
+    const game = gameById[id];
+    if (!game) return;
+    markActiveBtn(card, view);
+    if (existing._box !== undefined) { renderGamePanel(existing, game, existing._box, view); return; }
+    existing.dataset.view = view; // panel jeszcze się ładuje — widok podmieni się po pobraniu
+    return;
+  }
   const game = gameById[id];
   if (!game) return;
   const panel = document.createElement('div');
   panel.className = 'bs-panel'; panel.setAttribute('data-for', id);
-  panel.innerHTML = '<div class="note">Ładowanie box score…</div>';
+  panel.dataset.view = view;
+  panel.innerHTML = '<div class="note">Ładowanie…</div>';
   card.after(panel);
+  markActiveBtn(card, view);
   const box = await fetchBoxScore(game);
   if (!panel.isConnected) return;
-  panel.innerHTML = box ? boxScoreHtml(game, box)
-    : '<div class="note">Box score chwilowo niedostępny.</div><button class="close-btn" type="button" data-close-bs>Zamknij</button>';
-  refreshLogos();
+  panel._box = box;
+  renderGamePanel(panel, game, box, panel.dataset.view || view);
 }
-
 /* ---------- live ESPN refresh ---------- */
 function parseGameLive(ev){
   const comp = ev.competitions[0];

@@ -10,9 +10,12 @@ liderami i statystykami. UI po polsku, godziny w czasie polskim.
 - W migawce zostają tylko rekordy sezonu i kanały TV PL; odświeża je poranne
   zadanie, wypychając nowy `data.js` do tego repozytorium; GitHub Pages
   publikuje automatycznie.
-- Każdy rozegrany mecz ma polski opis (przebieg kwart, najlepsi zawodnicy,
-  statystyki drużyn) generowany z danych ESPN w panelu box score, z linkiem
-  do pełnego recap na ESPN; każdy przyszły mecz ma polską zapowiedź
+- Każdy rozegrany mecz ma przyciski „Opis”, „Boxscore” i „Skrót meczu”
+  (kliknięcie kafelka otwiera opis). Opis to polski tekst generowany z danych
+  ESPN (przebieg kwart, najlepsi zawodnicy, statystyki drużyn) z linkiem do
+  pełnego recap na ESPN; skrót to wideo „Game Highlights” z ESPN (HLS/mp4
+  z CDN ESPN) odtwarzane na stronie, a gdy ESPN nie opublikował skrótu —
+  komunikat z linkami do YouTube i ESPN. Każdy przyszły mecz ma polską zapowiedź
   (bilanse, forma, bezpośrednie mecze sezonu, liderzy, kontuzje) pod
   przyciskiem „Zapowiedź meczu”. Teksty powstają w przeglądarce po kliknięciu.
 - Loga drużyn pochodzą z CDN ESPN (wariant jasny i ciemny).
