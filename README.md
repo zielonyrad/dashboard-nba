@@ -19,3 +19,6 @@ liderami i statystykami. UI po polsku, godziny w czasie polskim.
   (bilanse, forma, bezpośrednie mecze sezonu, liderzy, kontuzje) pod
   przyciskiem „Zapowiedź meczu”. Teksty powstają w przeglądarce po kliknięciu.
 - Loga drużyn pochodzą z CDN ESPN (wariant jasny i ciemny).
+- Tło strony to stały motyw areny w czystym CSS/SVG (linie boiska, poświata,
+  delikatna faktura) w wariancie jasnym i ciemnym; karty pozostają
+  nieprzezroczyste, żeby tabele czytało się bez zmian.
