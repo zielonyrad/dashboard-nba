@@ -93,6 +93,15 @@ html[data-theme="dark"] .tabs button.active{color:#0d1420}
 .inj-status{font-weight:700}
 .inj-out{color:var(--loss)} .inj-dtd{color:#c77400}
 html[data-theme="dark"] .inj-dtd{color:#ffb74d}
+.preview-row{margin-top:9px}
+.preview-btn{background:var(--chip);border:1px solid var(--border);color:var(--text);border-radius:999px;padding:5px 13px;cursor:pointer;font-weight:600;font-size:13px}
+.preview-btn:hover{border-color:var(--accent)}
+.hero .preview-btn{background:#1d3a68;border-color:#2c4a7d;color:#fff}
+.recap{margin:4px 0 6px;max-width:76ch}
+.recap h3{margin:10px 0 6px}
+.recap p{margin:0 0 8px;line-height:1.55;overflow-wrap:break-word}
+.recap .espn-link{font-size:13.5px}
+.recap .espn-link a{color:var(--accent)}
 .footer{max-width:1080px;margin:0 auto;padding:10px 14px 26px;color:var(--muted);font-size:13px;text-align:center}
 @media(max-width:640px){
   main{padding:10px}

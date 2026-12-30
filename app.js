@@ -101,7 +101,11 @@ function gameCard(g, opts){
   html += teamRow(g.away, done || live, aw, done);
   html += teamRow(g.home, done || live, hw, done);
   if (done || live) html += quartersLine(g);
-  if (!done) html += tvLine(g);
+  if (!done) {
+    html += tvLine(g);
+    html += '<div class="preview-row"><button class="preview-btn" type="button" data-preview="' +
+      esc(g.id) + '">Zapowiedź meczu</button></div>';
+  }
   html += '</div>';
   return html;
 }
@@ -154,6 +158,7 @@ function boxScoreHtml(game, box){
   // line score
   const a = box.teams.find(t => t.abbr === game.away.abbr) || box.teams[0];
   const h = box.teams.find(t => t.abbr === game.home.abbr) || box.teams[1];
+  html += recapHtml(game, box, a, h);
   if (a && h && a.linescores.length) {
     const labels = a.linescores.map((_, i) => i < 4 ? 'Q' + (i + 1) : 'OT' + (i - 3));
     html += '<div class="table-wrap"><table><thead><tr><th></th>' + labels.map(l => '<th>' + l + '</th>').join('') +
@@ -205,6 +210,11 @@ function parseSummaryLive(d, id){
   const hdr = (d.header && d.header.competitions && d.header.competitions[0]) || {};
   const gi = d.gameInfo || {};
   const box = {id, venue: gi.venue && gi.venue.fullName, attendance: gi.attendance, teams: []};
+  const art = d.article || {};
+  if (art.type === 'Recap' && art.links && art.links.web && art.links.web.href)
+    box.articleUrl = art.links.web.href;
+  box.flow = flowFromPlays(d.plays);
+  box.series = seriesFromSummary(d.seasonseries);
   const lines = {};
   (hdr.competitors || []).forEach(c => {
     lines[c.team.abbreviation] = (c.linescores || []).map(l => Math.round(parseFloat(l.value != null ? l.value : l.displayValue)));
@@ -242,6 +252,325 @@ async function fetchBoxScore(game){
   return S.boxscores[game.id] || null;
 }
 
+/* ---------- opis meczu i zapowiedź ----------
+   Polskie teksty generowane deterministycznie z prawdziwych danych ESPN:
+   przebieg kwart i play-by-play, linie zawodników, statystyki drużyn,
+   bilanse, forma, bezpośrednie mecze sezonu, liderzy i kontuzje.
+   Gotowy angielski recap ESPN nie jest wklejany — dajemy tylko link. */
+function plForm(n, one, few, many){
+  n = Math.abs(n);
+  if (n === 1) return one;
+  const d = n % 10, h = n % 100;
+  return (d >= 2 && d <= 4 && !(h >= 12 && h <= 14)) ? few : many;
+}
+const pkt = n => n + ' ' + plForm(n, 'punkt', 'punkty', 'punktów');
+const zb = n => n + ' ' + plForm(n, 'zbiórkę', 'zbiórki', 'zbiórek');
+const ast = n => n + ' ' + plForm(n, 'asystę', 'asysty', 'asyst');
+function shortName(abbr){ return (TEAMS[abbr] && TEAMS[abbr].short) || abbr; }
+function flowFromPlays(plays){
+  if (!plays || !plays.length) return null;
+  let leadChanges = 0, ties = 0, prevSign = 0, maxHome = 0, maxAway = 0;
+  let runTeam = null, runPts = 0, bestRun = null, lastChange = null;
+  plays.forEach(p => {
+    if (p.awayScore == null || p.homeScore == null) return;
+    const diff = p.homeScore - p.awayScore;
+    if (diff > maxHome) maxHome = diff;
+    if (-diff > maxAway) maxAway = -diff;
+    const sign = Math.sign(diff);
+    if (sign !== 0 && prevSign !== 0 && sign !== prevSign) {
+      leadChanges++;
+      lastChange = {period: p.period && p.period.number, clock: p.clock && p.clock.displayValue};
+    }
+    if (sign === 0 && prevSign !== 0 && (p.awayScore || p.homeScore)) ties++;
+    if (sign !== 0) prevSign = sign;
+    if (p.scoringPlay && p.scoreValue) {
+      const team = p.team && p.team.id;
+      if (team && team === runTeam) runPts += p.scoreValue;
+      else { runTeam = team; runPts = p.scoreValue; }
+      if (!bestRun || runPts > bestRun.pts)
+        bestRun = {pts: runPts, teamId: team, period: p.period && p.period.number};
+    }
+  });
+  return {leadChanges, ties, maxHome, maxAway, bestRun, lastChange};
+}
+function seriesFromSummary(seasonseries){
+  const ss = (seasonseries || []).find(s => s.type === 'season') || (seasonseries || [])[0];
+  if (!ss || !ss.events) return null;
+  const done = ss.events.filter(e => e.status === 'post' || (e.statusType && e.statusType.completed));
+  const wins = {};
+  const meetings = done.map(e => {
+    const cs = (e.competitors || []).map(c => ({
+      abbr: c.team && c.team.abbreviation, score: parseInt(c.score, 10)}));
+    if (cs.length === 2 && cs.every(c => c.abbr && isFinite(c.score))) {
+      const w = cs[0].score > cs[1].score ? cs[0] : cs[1];
+      wins[w.abbr] = (wins[w.abbr] || 0) + 1;
+      return {date: e.date, a: cs[0], b: cs[1]};
+    }
+    return null;
+  }).filter(Boolean).sort((x, y) => new Date(x.date) - new Date(y.date));
+  return {wins, meetings, total: ss.totalCompetitions || null};
+}
+function playerLine(p){
+  const s = p.stats;
+  const parts = [pkt(parseInt(s.PTS, 10) || 0)];
+  const r = parseInt(s.REB, 10) || 0, a = parseInt(s.AST, 10) || 0;
+  if (r >= 5) parts.push(zb(r));
+  if (a >= 4) parts.push(ast(a));
+  const stl = parseInt(s.STL, 10) || 0, blk = parseInt(s.BLK, 10) || 0;
+  if (stl >= 3) parts.push(stl + ' ' + plForm(stl, 'przechwyt', 'przechwyty', 'przechwytów'));
+  if (blk >= 3) parts.push(blk + ' ' + plForm(blk, 'blok', 'bloki', 'bloków'));
+  const cats = [parseInt(s.PTS, 10) || 0, r, a, stl, blk].filter(v => v >= 10).length;
+  if (cats >= 3) parts.push('triple-double');
+  else if (cats === 2) parts.push('double-double');
+  return parts.join(', ');
+}
+function topScorer(tm){
+  return [...tm.players].sort((x, y) =>
+    (parseInt(y.stats.PTS, 10) || 0) - (parseInt(x.stats.PTS, 10) || 0))[0];
+}
+function benchPoints(tm){
+  return tm.players.filter(p => !p.starter)
+    .reduce((sum, p) => sum + (parseInt(p.stats.PTS, 10) || 0), 0);
+}
+function recapHtml(game, box, a, h){
+  if (!a || !h || game.away.score == null || game.home.score == null) return '';
+  const awayWon = game.away.score > game.home.score;
+  const W = awayWon ? a : h, L = awayWon ? h : a;
+  const wScore = Math.max(game.away.score, game.home.score);
+  const lScore = Math.min(game.away.score, game.home.score);
+  const margin = wScore - lScore;
+  const ot = Math.max(a.linescores.length, h.linescores.length) - 4;
+  const paras = [];
+  // 1. wynik i charakter meczu
+  let p1 = (awayWon ? 'Goście lepsi w ' + (box.venue ? 'hali ' + box.venue : 'tym meczu') + ': ' : 'Gospodarze lepsi u siebie: ') +
+    esc(game.away.name) + ' ' + game.away.score + ':' + game.home.score + ' ' + esc(game.home.name) + '. ';
+  if (ot > 0) p1 += 'O zwycięstwie ' + shortName(W.abbr) + ' zdecydowała ' +
+    (ot === 1 ? 'dogrywka' : ot + ' dogrywki') + '. ';
+  else if (margin <= 3) p1 += 'Mecz rozstrzygnął się w końcówce — różnica wyniosła zaledwie ' + pkt(margin) + '. ';
+  else if (margin <= 9) p1 += 'Było wyrównanie, a końcowa różnica to ' + pkt(margin) + '. ';
+  else if (margin >= 25) p1 += 'To był jednostronny mecz, zakończony różnicą ' + margin + ' pkt' + '. ';
+  else p1 += 'Zwycięstwo ' + shortName(W.abbr) + ' różnicą ' + margin + ' pkt' + ' nie podlegało dyskusji w końcówce. ';
+  paras.push(p1.trim());
+  // 2. przebieg kwart
+  if (a.linescores.length >= 4 && h.linescores.length >= 4) {
+    const cum = (tm, n) => tm.linescores.slice(0, n).reduce((x, y) => x + y, 0);
+    const half = {a: cum(a, 2), h: cum(h, 2)}, q3 = {a: cum(a, 3), h: cum(h, 3)};
+    const wHalf = awayWon ? half.a : half.h, lHalf = awayWon ? half.h : half.a;
+    const wQ3 = awayWon ? q3.a : q3.h, lQ3 = awayWon ? q3.h : q3.a;
+    let p2 = '';
+    if (wHalf < lHalf) p2 += 'Do przerwy prowadziła drużyna ' + shortName(L.abbr) + ' ' +
+      Math.max(half.a, half.h) + ':' + Math.min(half.a, half.h) + ', ';
+    else if (wHalf > lHalf) p2 += 'Drużyna ' + shortName(W.abbr) + ' prowadziła już do przerwy ' +
+      Math.max(half.a, half.h) + ':' + Math.min(half.a, half.h) + ', ';
+    else p2 += 'Do przerwy był remis ' + half.a + ':' + half.h + ', ';
+    if (wQ3 < lQ3) p2 += 'a przed czwartą kwartą wciąż przegrywała ' + (lQ3 - wQ3) + ' pkt. ' +
+      'Decydująca okazała się ostatnia kwarta, wygrana ' +
+      (awayWon ? a.linescores[3] : h.linescores[3]) + ':' + (awayWon ? h.linescores[3] : a.linescores[3]) + '.';
+    else if (wQ3 > lQ3) p2 += 'a po trzech kwartach przewaga wynosiła ' + (wQ3 - lQ3) + ' pkt (' +
+      Math.max(q3.a, q3.h) + ':' + Math.min(q3.a, q3.h) + ').';
+    else p2 += 'a po trzech kwartach znów był remis ' + q3.a + ':' + q3.h + '.';
+    const flow = box.flow;
+    if (flow) {
+      const maxDeficit = awayWon ? flow.maxHome : flow.maxAway;
+      if (maxDeficit >= 12) p2 += ' Zwycięzcy odrobili w trakcie meczu stratę sięgającą ' + pkt(maxDeficit) + '.';
+      else if (flow.leadChanges >= 10) p2 += ' Prowadzenie zmieniało się aż ' + flow.leadChanges + ' razy.';
+      if (flow.bestRun && flow.bestRun.pts >= 14)
+        p2 += ' Najdłuższa seria punktowa meczu to ' + flow.bestRun.pts + ':0' +
+          (flow.bestRun.period ? ' w kwarcie ' + flow.bestRun.period : '') + '.';
+    }
+    paras.push(p2);
+  }
+  // 3. zawodnicy
+  const wTop = topScorer(W), lTop = topScorer(L);
+  if (wTop) {
+    let p3 = 'Najwięcej dla zwycięzców zdobył ' + wTop.name + ' — ' + playerLine(wTop) + '.';
+    const wSecond = [...W.players].filter(p => p !== wTop)
+      .sort((x, y) => (parseInt(y.stats.PTS, 10) || 0) - (parseInt(x.stats.PTS, 10) || 0))[0];
+    if (wSecond && (parseInt(wSecond.stats.PTS, 10) || 0) >= 18)
+      p3 += ' Wsparł go ' + wSecond.name + ' (' + playerLine(wSecond) + ').';
+    if (lTop && (parseInt(lTop.stats.PTS, 10) || 0) >= 20)
+      p3 += ' W drużynie ' + shortName(L.abbr) + ' najskuteczniejszy był ' + lTop.name +
+        ' — ' + playerLine(lTop) + ', ale to nie wystarczyło.';
+    paras.push(p3);
+  }
+  // 4. statystyki drużyn + kontekst
+  const ts = tm => tm.teamStats || {};
+  const num = (tm, k) => parseFloat(ts(tm)[k]);
+  const facts = [];
+  if (isFinite(num(W, 'fieldGoalPct')) && isFinite(num(L, 'fieldGoalPct')) &&
+      num(W, 'fieldGoalPct') - num(L, 'fieldGoalPct') >= 5)
+    facts.push('skuteczność z gry ' + num(W, 'fieldGoalPct') + '% do ' + num(L, 'fieldGoalPct') + '%');
+  const wTp = (ts(W)['threePointFieldGoalsMade-threePointFieldGoalsAttempted'] || '').split('-')[0];
+  const lTp = (ts(L)['threePointFieldGoalsMade-threePointFieldGoalsAttempted'] || '').split('-')[0];
+  if (wTp && lTp && wTp - lTp >= 4)
+    facts.push('rzuty za trzy ' + wTp + ' do ' + lTp);
+  if (isFinite(num(W, 'totalRebounds')) && num(W, 'totalRebounds') - num(L, 'totalRebounds') >= 7)
+    facts.push('zbiórki ' + num(W, 'totalRebounds') + ' do ' + num(L, 'totalRebounds'));
+  if (isFinite(num(W, 'turnoverPoints')) && num(W, 'turnoverPoints') - num(L, 'turnoverPoints') >= 8)
+    facts.push('punkty po stratach rywala ' + num(W, 'turnoverPoints') + ' do ' + num(L, 'turnoverPoints'));
+  const wBench = benchPoints(W), lBench = benchPoints(L);
+  if (wBench - lBench >= 12)
+    facts.push('punkty ławki ' + wBench + ' do ' + lBench);
+  let p4 = '';
+  if (facts.length) p4 += 'W liczbach przewaga drużyny ' + shortName(W.abbr) + ' to przede wszystkim ' +
+    facts.slice(0, 3).join(', ') + '. ';
+  const wRec = awayWon ? game.away.record : game.home.record;
+  const lRec = awayWon ? game.home.record : game.away.record;
+  if (wRec && lRec) p4 += 'Bilans po meczu: ' + shortName(W.abbr) + ' ' + wRec + ', ' +
+    shortName(L.abbr) + ' ' + lRec + '.';
+  if (box.series && box.series.meetings.length > 1) {
+    const wa = box.series.wins[game.away.abbr] || 0, wh = box.series.wins[game.home.abbr] || 0;
+    p4 += ' W bezpośrednich meczach tego sezonu jest ' + wa + ':' + wh +
+      ' (z perspektywy ' + shortName(game.away.abbr) + ').';
+  }
+  if (p4.trim()) paras.push(p4.trim());
+  let html = '<div class="recap"><h3>Opis meczu</h3>' +
+    paras.map(p => '<p>' + esc(p) + '</p>').join('');
+  if (box.articleUrl)
+    html += '<p class="espn-link"><a href="' + esc(box.articleUrl) +
+      '" target="_blank" rel="noopener">Pełny opis meczu na ESPN (po angielsku)</a></p>';
+  html += '</div>';
+  return html;
+}
+
+/* zapowiedź meczu nierozegranego */
+const previewCache = {};
+async function fetchPreviewData(game){
+  if (previewCache[game.id]) return previewCache[game.id];
+  let data = null;
+  try {
+    const d = await fetchJson(SITE + '/summary?event=' + game.id);
+    const art = d.article || {};
+    data = {
+      series: seriesFromSummary(d.seasonseries),
+      lastFive: {}, leaders: {}, injuries: {},
+      articleUrl: art.type === 'Preview' && art.links && art.links.web ? art.links.web.href : null,
+      predictor: null, venue: d.gameInfo && d.gameInfo.venue && d.gameInfo.venue.fullName
+    };
+    (d.lastFiveGames || []).forEach(t => {
+      data.lastFive[t.team.abbreviation] = (t.events || []).map(e => e.gameResult).filter(Boolean);
+    });
+    (d.leaders || []).forEach(t => {
+      data.leaders[t.team.abbreviation] = (t.leaders || []).map(l => ({
+        name: l.name, player: l.leaders && l.leaders[0] && l.leaders[0].athlete.displayName,
+        value: l.leaders && l.leaders[0] && l.leaders[0].displayValue}));
+    });
+    (d.injuries || []).forEach(t => {
+      data.injuries[t.team.abbreviation] = (t.injuries || []).map(i => ({
+        name: i.athlete.displayName, status: i.status,
+        type: i.details && i.details.type}));
+    });
+    if (d.predictor && d.predictor.homeTeam && d.predictor.homeTeam.gameProjection)
+      data.predictor = parseFloat(d.predictor.homeTeam.gameProjection);
+  } catch(e){ data = null; }
+  previewCache[game.id] = data;
+  return data;
+}
+function standingRow(abbr){
+  return [...(state.standings.East || []), ...(state.standings.West || [])]
+    .find(r => r.abbr === abbr) || null;
+}
+function confName(abbr){
+  if ((state.standings.East || []).some(r => r.abbr === abbr)) return 'Wschodzie';
+  if ((state.standings.West || []).some(r => r.abbr === abbr)) return 'Zachodzie';
+  return null;
+}
+function previewHtml(game, data){
+  const A = game.away, H = game.home;
+  const sA = standingRow(A.abbr), sH = standingRow(H.abbr);
+  const paras = [];
+  // 1. zestawienie: bilanse, miejsca, forma
+  const describe = (t, s, home) => {
+    let txt = t.name + (home ? ' (gospodarze)' : ' (goście)');
+    const bits = [];
+    if (t.record) bits.push('bilans ' + t.record);
+    else if (s) bits.push('bilans ' + s.w + '-' + s.l);
+    if (s) {
+      const conf = confName(t.abbr);
+      bits.push(s.seed + '. miejsce na ' + conf);
+      bits.push('ostatnie 10 meczów: ' + s.l10);
+      bits.push('seria ' + s.streak);
+      bits.push(home ? 'u siebie ' + s.home : 'na wyjeździe ' + s.road);
+    }
+    return txt + (bits.length ? ' — ' + bits.join(', ') : '');
+  };
+  let p1 = describe(A, sA, false) + '; ' + describe(H, sH, true) + '.';
+  if (data && data.lastFive) {
+    const form = ab => (data.lastFive[ab] || []).map(r => r === 'W' ? 'W' : 'P').join(' ');
+    if (form(A.abbr) && form(H.abbr))
+      p1 += ' Ostatnie pięć meczów: ' + shortName(A.abbr) + ' ' + form(A.abbr) +
+        ', ' + shortName(H.abbr) + ' ' + form(H.abbr) + ' (W — wygrana, P — porażka).';
+  }
+  paras.push(p1);
+  // 2. bezpośrednie mecze sezonu
+  if (data && data.series && data.series.meetings.length) {
+    const wa = data.series.wins[A.abbr] || 0, wh = data.series.wins[H.abbr] || 0;
+    const last = data.series.meetings[data.series.meetings.length - 1];
+    const lastTxt = last.a.abbr + ' ' + last.a.score + ':' + last.b.score + ' ' + last.b.abbr +
+      ' (' + new Intl.DateTimeFormat('pl-PL', {timeZone:'Europe/Warsaw', day:'numeric', month:'numeric'}).format(new Date(last.date)) + ')';
+    paras.push('W tym sezonie drużyny grały już ze sobą ' +
+      data.series.meetings.length + ' ' +
+      plForm(data.series.meetings.length, 'raz', 'razy', 'razy') +
+      '; bilans bezpośrednich meczów to ' + wa + ':' + wh + ' z perspektywy ' +
+      shortName(A.abbr) + '. Ostatnie spotkanie: ' + lastTxt + '.');
+  } else if (data && data.series) {
+    paras.push('To pierwsze starcie tych drużyn w tym sezonie.');
+  }
+  // 3. porównanie statystyk i liderzy
+  const adv = ab => (state.advanced || []).find(r => r.abbr === ab);
+  const aA = adv(A.abbr), aH = adv(H.abbr);
+  let p3 = '';
+  const dec = v => String(v).replace('.', ',');
+  const dec1 = v => v.toFixed(1).replace('.', ',');
+  if (sA && sH && sA.ppg && sH.ppg)
+    p3 += 'Średnio na mecz: ' + shortName(A.abbr) + ' zdobywa ' + dec(sA.ppg) + ' pkt i traci ' + dec(sA.oppg) +
+      ', a ' + shortName(H.abbr) + ' zdobywa ' + dec(sH.ppg) + ' pkt i traci ' + dec(sH.oppg) + '. ';
+  if (aA && aH)
+    p3 += 'Rating ofensywny: ' + dec1(aA.ortg) + ' do ' + dec1(aH.ortg) +
+      ', defensywny: ' + dec1(aA.drtg) + ' do ' + dec1(aH.drtg) +
+      ', tempo gry: ' + dec1(aA.pace) + ' do ' + dec1(aH.pace) +
+      ' posiadań (w kolejności ' + shortName(A.abbr) + ' – ' + shortName(H.abbr) + '). ';
+  if (data && data.leaders) {
+    const lead = ab => {
+      const l = (data.leaders[ab] || []).find(x => x.name === 'pointsPerGame');
+      return l && l.player ? l.player + ' (' + String(l.value).replace('.', ',') + ' pkt/mecz)' : null;
+    };
+    if (lead(A.abbr) && lead(H.abbr))
+      p3 += 'Najskuteczniejsi w sezonie: ' + lead(A.abbr) + ' po stronie gości i ' +
+        lead(H.abbr) + ' po stronie gospodarzy.';
+  }
+  if (p3.trim()) paras.push(p3.trim());
+  // 4. kontuzje
+  const injTxt = ab => {
+    const list = (data && data.injuries && data.injuries[ab]) || [];
+    const out = list.filter(i => i.status === 'Out');
+    const dtd = list.filter(i => i.status !== 'Out');
+    const parts = [];
+    if (out.length) parts.push('nie zagrają: ' + out.map(i => i.name).join(', '));
+    if (dtd.length) parts.push('pod znakiem zapytania: ' + dtd.map(i => i.name).join(', '));
+    return parts.length ? shortName(ab) + ' — ' + parts.join('; ') : null;
+  };
+  const injParts = [injTxt(A.abbr), injTxt(H.abbr)].filter(Boolean);
+  if (injParts.length) paras.push('Kontuzje i nieobecni: ' + injParts.join('. ') + '.');
+  // 5. hala, godzina, model ESPN
+  let p5 = 'Mecz ' + fmtDay(game.date).toLowerCase() + ' o ' +
+    dtfTime.format(new Date(game.date)) + ' czasu polskiego';
+  const venue = (data && data.venue) || game.venue;
+  if (venue) p5 += ', hala ' + venue;
+  p5 += '.';
+  if (data && isFinite(data.predictor))
+    p5 += ' Model ESPN daje gospodarzom ' + String(Math.round(data.predictor)).replace('.', ',') +
+      '% szans na zwycięstwo.';
+  paras.push(p5);
+  let html = '<div class="recap"><h3>Zapowiedź meczu</h3>' +
+    paras.map(p => '<p>' + esc(p) + '</p>').join('');
+  if (data && data.articleUrl)
+    html += '<p class="espn-link"><a href="' + esc(data.articleUrl) +
+      '" target="_blank" rel="noopener">Pełna zapowiedź na ESPN (po angielsku)</a></p>';
+  html += '</div>';
+  return html;
+}
+
 /* ---------- state ---------- */
 // klucze migawki mają daty w nazwie (results1219, tonight1220, ...) — bierzemy je po wzorcu
 function snapGames(prefix){
@@ -265,7 +594,8 @@ const state = {
   warriorsPlayers: S.warriorsPlayers,
   warriorsRoster: S.warriorsRoster,
   injuriesFiltered: S.injuriesFiltered,
-  injuriesMajor: S.injuriesMajor
+  injuriesMajor: S.injuriesMajor,
+  records: S.records
 };
 // zweryfikowane ręcznie kanały USA z migawki (nadpisania ESPN) — zachowujemy je przy odświeżeniu na żywo
 const snapBroadcasts = {};
@@ -275,7 +605,8 @@ const snapBroadcasts = {};
 });
 const gameById = {};
 function indexGames(){
-  [...state.results, ...state.tonight, ...state.tomorrow, ...state.christmas, ...state.warriorsNext]
+  [...state.results, ...state.tonight, ...state.tomorrow, ...state.christmas,
+   ...state.warriorsNext, ...state.warriorsLast]
     .forEach(g => { gameById[g.id] = g; });
 }
 indexGames();
@@ -311,9 +642,10 @@ function renderDzis(){
   let html = '<h2>Mecze dzisiejszej nocy</h2><div class="grid">' +
     state.tonight.map(g => gameCard(g, {clickable: g.status === 'STATUS_FINAL'})).join('') + '</div>';
   html += '<h2>Następna noc</h2><div class="grid">' +
-    state.tomorrow.map(g => gameCard(g, {})).join('') + '</div>';
+    state.tomorrow.map(g => gameCard(g, {clickable: g.status === 'STATUS_FINAL'})).join('') + '</div>';
   html += '<h2>Mecze świąteczne</h2><div class="grid">' +
-    state.christmas.map(g => gameCard(g, {badge: (g.home.abbr === 'GS' || g.away.abbr === 'GS') ? 'Warriors' : null})).join('') + '</div>';
+    state.christmas.map(g => gameCard(g, {clickable: g.status === 'STATUS_FINAL',
+      badge: (g.home.abbr === 'GS' || g.away.abbr === 'GS') ? 'Warriors' : null})).join('') + '</div>';
   el.innerHTML = html;
 }
 function standingsTable(rows, title){
@@ -339,7 +671,9 @@ function heroHtml(g, label){
     '<div class="ht">' + logoImg(g.away.abbr) + '<div>' + esc(g.away.name) + '</div><div class="rec">' + esc(g.away.record || '') + '</div></div>' +
     '<div class="vs">@</div>' +
     '<div class="ht">' + logoImg(g.home.abbr) + '<div>' + esc(g.home.name) + '</div><div class="rec">' + esc(g.home.record || '') + '</div></div>' +
-    '</div><div class="countdown" data-countdown="' + esc(g.date) + '"></div>' + tvLine(g) + '</div>';
+    '</div><div class="countdown" data-countdown="' + esc(g.date) + '"></div>' + tvLine(g) +
+    '<div class="preview-row"><button class="preview-btn" type="button" data-preview="' +
+    esc(g.id) + '">Zapowiedź meczu</button></div></div>';
 }
 function injuryRows(list){
   return list.map(i => {
@@ -456,7 +790,7 @@ function recordsHtml(){
   cats.forEach(([k, label]) => {
     html += '<div class="card"><h3 style="margin-top:0">' + label + ' w jednym meczu</h3>' +
       '<div class="table-wrap"><table><thead><tr><th>#</th><th>Zawodnik</th><th>' + label + '</th><th>Mecz</th><th>Data</th></tr></thead><tbody>';
-    html += (S.records[k] || []).map((r, i) => {
+    html += (state.records[k] || []).map((r, i) => {
       const d = r.date;
       const datePl = d.slice(6, 8) + '.' + d.slice(4, 6) + '.' + d.slice(0, 4);
       return '<tr><td>' + (i + 1) + '</td><td>' + esc(r.name) + '</td><td><strong>' + r[k] + '</strong></td>' +
@@ -517,7 +851,16 @@ window.addEventListener('hashchange', showPage);
 /* ---------- interactions ---------- */
 document.addEventListener('click', async e => {
   const closeBtn = e.target.closest('[data-close-bs]');
-  if (closeBtn) { closeBtn.closest('.bs-panel').remove(); return; }
+  if (closeBtn) {
+    const panel = closeBtn.closest('.bs-panel');
+    const pid = panel.getAttribute('data-for');
+    panel.remove();
+    document.querySelectorAll('[data-preview="' + pid + '"]')
+      .forEach(b => { b.textContent = 'Zapowiedź meczu'; });
+    return;
+  }
+  const previewBtn = e.target.closest('[data-preview]');
+  if (previewBtn) { togglePreview(previewBtn); return; }
   const leaderBtn = e.target.closest('[data-leader]');
   if (leaderBtn) { leaderTab = leaderBtn.getAttribute('data-leader'); $('#leadersWrap').innerHTML = leadersHtml(); refreshLogos(); return; }
   const asort = e.target.closest('[data-asort]');
@@ -538,6 +881,26 @@ document.addEventListener('click', async e => {
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.matches && e.target.matches('[data-game]')) toggleBoxScore(e.target);
 });
+async function togglePreview(btn){
+  const id = btn.getAttribute('data-preview');
+  const anchor = btn.closest('.game, .hero');
+  if (!anchor) return;
+  const existing = anchor.parentElement.querySelector('.preview-panel[data-for="' + id + '"]');
+  if (existing) { existing.remove(); btn.textContent = 'Zapowiedź meczu'; return; }
+  const game = gameById[id];
+  if (!game) return;
+  const panel = document.createElement('div');
+  panel.className = 'bs-panel preview-panel'; panel.setAttribute('data-for', id);
+  panel.innerHTML = '<div class="note">Ładowanie zapowiedzi…</div>';
+  anchor.after(panel);
+  btn.textContent = 'Ukryj zapowiedź';
+  const data = await fetchPreviewData(game);
+  if (!panel.isConnected) return;
+  panel.innerHTML = '<div class="bs-head"><h3>' + esc(game.away.name) + ' @ ' + esc(game.home.name) +
+    '</h3><button class="close-btn" type="button" data-close-bs>Zamknij</button></div>' +
+    previewHtml(game, data);
+  refreshLogos();
+}
 async function toggleBoxScore(card){
   const id = card.getAttribute('data-game');
   const existing = card.parentElement.querySelector('.bs-panel[data-for="' + id + '"]');
@@ -692,7 +1055,8 @@ async function liveRefresh(){
    pobierają się z ESPN w przeglądarce (leniwe, przy wejściu na podstronę).
    Migawka data.js zostaje jako fallback: przy błędzie pobrania albo
    niekompletnych danych strona pokazuje dane z migawki, nigdy pustych pól.
-   W migawce zostają tylko: rekordy sezonu i linie TV PL (plany Satkurier). */
+   Rekordy sezonu: baza top 5 z migawki + doliczanie na żywo nocy po dacie
+   migawki (liveRecords). W migawce zostają tylko linie TV PL (plany Satkurier). */
 const COMMON = 'https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba';
 const SITE = 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba';
 let coreDone = Promise.resolve();
@@ -968,9 +1332,78 @@ async function liveInjuries(){
   state.injuriesMajor = inj.filter(i => MAJOR_INJURIES.has(i.name) && i.status === 'Out');
   rerender('warriors');
 }
+/* Rekordy sezonu na żywo: migawka zawiera top 5 do swojej daty (generatedAt).
+   Dociągamy scoreboardy i box score'y wszystkich zakończonych meczów po
+   tej dacie (prefiltr po liderach meczu odpada: scoreboard nie niesie
+   bloków, więc rekord bloków mógłby umknąć). Wynik scalany z bazą,
+   duplikaty (mecze już w migawce) odrzucane po kluczu zawodnik+data+linia.
+   Limit 21 dni wstecz chroni przed lawiną requestów przy bardzo starej
+   migawce; przy codziennym odświeżaniu migawki zakres to 1-2 noce
+   (~10-20 box score'ów, leniwie przy wejściu na Liderzy). */
+async function liveRecords(){
+  await coreDone;
+  const base = S.records;
+  if (!base || !S.generatedAt) return;
+  const cats = ['pts','reb','ast','blk'];
+  const dayMs = 86400000;
+  const startKey = usDateKey(new Date(new Date(S.generatedAt).getTime() - 2 * dayMs).toISOString());
+  const todayKey = usDateKey(new Date().toISOString());
+  let start = new Date(startKey + 'T12:00:00Z');
+  const end = new Date(todayKey + 'T12:00:00Z');
+  if ((end - start) / dayMs > 21) start = new Date(end.getTime() - 21 * dayMs);
+  const days = [];
+  for (let d = new Date(start); d <= end; d = new Date(d.getTime() + dayMs)) {
+    days.push(d.toISOString().slice(0, 10).replace(/-/g, ''));
+  }
+  const boards = await Promise.all(days.map(ds =>
+    fetchJson(SITE + '/scoreboard?dates=' + ds + '&limit=50')
+      .then(d => ({ds, events: d.events || []})).catch(() => null)));
+  if (boards.some(b => !b)) return; // niekompletne — zostaje migawka
+  const cand = [];
+  boards.forEach(({ds, events}) => events.forEach(ev => {
+    if (!ev.status || ev.status.type.name !== 'STATUS_FINAL') return;
+    cand.push({game: parseGameLive(ev), ds});
+  }));
+  const uniq = [...new Map(cand.map(c => [c.game.id, c])).values()];
+  if (!uniq.length) return;
+  const boxes = await fetchBoxes(uniq.map(c => c.game));
+  if (Object.keys(boxes).length < uniq.length) return;
+  const seen = new Set();
+  cats.forEach(k => (base[k] || []).forEach(r =>
+    seen.add([r.name, r.date, r.abbr, r.pts, r.reb, r.ast, r.blk].join('|'))));
+  const lines = [];
+  uniq.forEach(({game, ds}) => {
+    const box = boxes[game.id];
+    box.teams.forEach(tm => {
+      const opp = tm.abbr === game.away.abbr ? game.home.abbr : game.away.abbr;
+      const score = tm.abbr === game.away.abbr
+        ? game.away.score + ':' + game.home.score
+        : game.home.score + ':' + game.away.score;
+      tm.players.forEach(p => {
+        const st = p.stats;
+        const line = {name: p.name, abbr: tm.abbr, opp, score, date: ds,
+          min: parseFloat(st.MIN) || 0,
+          pts: parseInt(st.PTS, 10) || 0, reb: parseInt(st.REB, 10) || 0,
+          ast: parseInt(st.AST, 10) || 0, stl: parseInt(st.STL, 10) || 0,
+          blk: parseInt(st.BLK, 10) || 0, fg: st.FG, tp: st['3PT']};
+        const key = [line.name, line.date, line.abbr, line.pts, line.reb, line.ast, line.blk].join('|');
+        if (!seen.has(key)) { seen.add(key); lines.push(line); }
+      });
+    });
+  });
+  if (!lines.length) return;
+  const merged = {};
+  cats.forEach(k => {
+    merged[k] = [...(base[k] || []), ...lines]
+      .sort((a, b) => b[k] - a[k] || a.min - b.min).slice(0, 5);
+  });
+  state.records = merged;
+  rerender('liderzy');
+}
+
 function ensurePageLive(page){
   if (page === 'wyniki') once('nightPerf', liveNightPerf);
-  else if (page === 'liderzy') { once('leaders', liveLeaders); once('advanced', liveAdvanced); }
+  else if (page === 'liderzy') { once('leaders', liveLeaders); once('advanced', liveAdvanced); once('records', liveRecords); }
   else if (page === 'warriors') { once('warriorsPlayers', liveWarriorsPlayers); once('injuries', liveInjuries); }
 }
 
