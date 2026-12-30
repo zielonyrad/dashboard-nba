@@ -1,27 +1,32 @@
 :root{
-  --bg:#f4f6fa; --card:#ffffff; --text:#16202e; --muted:#5b6b7f; --border:#dde4ee;
+  --bg:#eef1f7; --card:#ffffff; --text:#16202e; --muted:#3a4a61; --border:#dde4ee;
   --accent:#1d428a; --accent2:#ffc72c; --win:#137333; --loss:#b3261e; --chip:#eef2f8;
   --hero:#12284f; --hero-text:#ffffff;
-  /* tło areny: linie boiska + poświata + faktura; karty zostają nieprzezroczyste */
-  --bg-top:#eaf0f8; --bg-bottom:#e7edf6;
-  --glow-top:rgba(29,66,138,.09); --glow-bottom:rgba(255,199,44,.08);
-  --dot:rgba(29,66,138,.045); --shadow:0 2px 10px rgba(18,40,79,.07);
-  --court:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 1000' preserveAspectRatio='xMidYMid slice'%3E%3Cg fill='none' stroke='%231d428a' stroke-opacity='.10' stroke-width='2.5'%3E%3Crect x='40' y='40' width='1520' height='920'/%3E%3Cline x1='800' y1='40' x2='800' y2='960'/%3E%3Ccircle cx='800' cy='500' r='170'/%3E%3Ccircle cx='800' cy='500' r='58'/%3E%3Crect x='40' y='350' width='290' height='300'/%3E%3Ccircle cx='330' cy='500' r='90'/%3E%3Cpath d='M40 110 L240 110 A395 395 0 0 1 240 890 L40 890'/%3E%3Cpath d='M40 430 A75 75 0 0 1 40 570'/%3E%3Crect x='1270' y='350' width='290' height='300'/%3E%3Ccircle cx='1270' cy='500' r='90'/%3E%3Cpath d='M1560 110 L1360 110 A395 395 0 0 0 1360 890 L1560 890'/%3E%3Cpath d='M1560 430 A75 75 0 0 0 1560 570'/%3E%3C/g%3E%3C/svg%3E");
+  /* tło NBA: linie boiska + znak wodny logo + poświaty granat/czerwień + parkiet;
+     karty zostają nieprzezroczyste, czytelność bez zmian */
+  --bg-top:#e3ebf8; --bg-bottom:#f4e8d2;
+  --glow-top:rgba(29,66,138,.16); --glow-bottom:rgba(200,16,46,.11);
+  --dot:rgba(29,66,138,.06); --shadow:0 2px 10px rgba(18,40,79,.09);
+  --logo-opacity:.14;
+  --court:url("data:image/svg+xml,<svg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%201600%201000'%20preserveAspectRatio='xMidYMid%20slice'><g%20fill='%231d428a'%20fill-opacity='.07'%20stroke='none'><rect%20x='40'%20y='350'%20width='290'%20height='300'/><rect%20x='1270'%20y='350'%20width='290'%20height='300'/></g><circle%20cx='800'%20cy='500'%20r='170'%20fill='%23c8102e'%20fill-opacity='.06'/><g%20fill='none'%20stroke='%231d428a'%20stroke-opacity='.22'%20stroke-width='3'><rect%20x='40'%20y='40'%20width='1520'%20height='920'/><line%20x1='800'%20y1='40'%20x2='800'%20y2='960'/><circle%20cx='800'%20cy='500'%20r='170'/><circle%20cx='800'%20cy='500'%20r='58'/><rect%20x='40'%20y='350'%20width='290'%20height='300'/><circle%20cx='330'%20cy='500'%20r='90'/><rect%20x='1270'%20y='350'%20width='290'%20height='300'/><circle%20cx='1270'%20cy='500'%20r='90'/></g><g%20fill='none'%20stroke='%23c8102e'%20stroke-opacity='.18'%20stroke-width='3'><path%20d='M40%20110%20L240%20110%20A395%20395%200%200%201%20240%20890%20L40%20890'/><path%20d='M40%20430%20A75%2075%200%200%201%2040%20570'/><path%20d='M1560%20110%20L1360%20110%20A395%20395%200%200%200%201360%20890%20L1560%20890'/><path%20d='M1560%20430%20A75%2075%200%200%200%201560%20570'/></g></svg>");
+  --seams:url("data:image/svg+xml,<svg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20100%20100'><g%20fill='none'%20stroke='%23b3541e'%20stroke-opacity='.16'%20stroke-width='1.7'><circle%20cx='50'%20cy='50'%20r='47'/><path%20d='M50%203%20V97'/><path%20d='M3%2050%20H97'/><path%20d='M17%2011%20C37%2034%2037%2066%2017%2089'/><path%20d='M83%2011%20C63%2034%2063%2066%2083%2089'/></g></svg>");
 }
 html[data-theme="dark"]{
-  --bg:#0d1420; --card:#16202f; --text:#e8eef7; --muted:#9db0c6; --border:#26344a;
+  --bg:#0d1420; --card:#16202f; --text:#e8eef7; --muted:#bccadd; --border:#26344a;
   --accent:#7fb0ff; --accent2:#ffc72c; --win:#5fd08a; --loss:#ff8a80; --chip:#1e2c42;
   --hero:#0a1a36; --hero-text:#ffffff;
-  --bg-top:#101b2c; --bg-bottom:#0a111d;
-  --glow-top:rgba(127,176,255,.14); --glow-bottom:rgba(255,199,44,.07);
-  --dot:rgba(159,192,255,.05); --shadow:0 2px 12px rgba(0,0,0,.35);
-  --court:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 1000' preserveAspectRatio='xMidYMid slice'%3E%3Cg fill='none' stroke='%239fc0ff' stroke-opacity='.11' stroke-width='2.5'%3E%3Crect x='40' y='40' width='1520' height='920'/%3E%3Cline x1='800' y1='40' x2='800' y2='960'/%3E%3Ccircle cx='800' cy='500' r='170'/%3E%3Ccircle cx='800' cy='500' r='58'/%3E%3Crect x='40' y='350' width='290' height='300'/%3E%3Ccircle cx='330' cy='500' r='90'/%3E%3Cpath d='M40 110 L240 110 A395 395 0 0 1 240 890 L40 890'/%3E%3Cpath d='M40 430 A75 75 0 0 1 40 570'/%3E%3Crect x='1270' y='350' width='290' height='300'/%3E%3Ccircle cx='1270' cy='500' r='90'/%3E%3Cpath d='M1560 110 L1360 110 A395 395 0 0 0 1360 890 L1560 890'/%3E%3Cpath d='M1560 430 A75 75 0 0 0 1560 570'/%3E%3C/g%3E%3C/svg%3E");
+  --bg-top:#0f1d33; --bg-bottom:#050a14;
+  --glow-top:rgba(127,176,255,.18); --glow-bottom:rgba(200,16,46,.14);
+  --dot:rgba(159,192,255,.06); --shadow:0 2px 12px rgba(0,0,0,.35);
+  --logo-opacity:.17;
+  --court:url("data:image/svg+xml,<svg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%201600%201000'%20preserveAspectRatio='xMidYMid%20slice'><g%20fill='%237fb0ff'%20fill-opacity='.08'%20stroke='none'><rect%20x='40'%20y='350'%20width='290'%20height='300'/><rect%20x='1270'%20y='350'%20width='290'%20height='300'/></g><circle%20cx='800'%20cy='500'%20r='170'%20fill='%23c8102e'%20fill-opacity='.10'/><g%20fill='none'%20stroke='%239fc0ff'%20stroke-opacity='.24'%20stroke-width='3'><rect%20x='40'%20y='40'%20width='1520'%20height='920'/><line%20x1='800'%20y1='40'%20x2='800'%20y2='960'/><circle%20cx='800'%20cy='500'%20r='170'/><circle%20cx='800'%20cy='500'%20r='58'/><rect%20x='40'%20y='350'%20width='290'%20height='300'/><circle%20cx='330'%20cy='500'%20r='90'/><rect%20x='1270'%20y='350'%20width='290'%20height='300'/><circle%20cx='1270'%20cy='500'%20r='90'/></g><g%20fill='none'%20stroke='%23ff5a6e'%20stroke-opacity='.20'%20stroke-width='3'><path%20d='M40%20110%20L240%20110%20A395%20395%200%200%201%20240%20890%20L40%20890'/><path%20d='M40%20430%20A75%2075%200%200%201%2040%20570'/><path%20d='M1560%20110%20L1360%20110%20A395%20395%200%200%200%201360%20890%20L1560%20890'/><path%20d='M1560%20430%20A75%2075%200%200%200%201560%20570'/></g></svg>");
+  --seams:url("data:image/svg+xml,<svg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20100%20100'><g%20fill='none'%20stroke='%23ff9650'%20stroke-opacity='.14'%20stroke-width='1.7'><circle%20cx='50'%20cy='50'%20r='47'/><path%20d='M50%203%20V97'/><path%20d='M3%2050%20H97'/><path%20d='M17%2011%20C37%2034%2037%2066%2017%2089'/><path%20d='M83%2011%20C63%2034%2063%2066%2083%2089'/></g></svg>");
 }
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;overflow-x:clip}
 html{background:var(--bg)}
 body{background:transparent;color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.45}
-/* stałe tło areny za treścią; zero animacji, zero wpływu na układ */
+/* stałe tło NBA za treścią; zero animacji, zero wpływu na układ */
 body::before{
   content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
   background:
@@ -31,10 +36,23 @@ body::before{
     radial-gradient(900px 500px at 50% 116%,var(--glow-bottom),transparent 58%),
     linear-gradient(180deg,var(--bg-top),var(--bg) 45%,var(--bg-bottom));
 }
+/* duże logo NBA jako znak wodny w kole środkowym (CDN ESPN, jak loga drużyn) */
+body::after{
+  content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
+  background:url("https://a.espncdn.com/i/teamlogos/leagues/500/nba.png") center / auto min(84vh,780px) no-repeat;
+  opacity:var(--logo-opacity);
+}
+/* szwy piłki w prawym dolnym rogu */
+html::after{
+  content:"";position:fixed;right:-13vmin;bottom:-13vmin;width:48vmin;height:48vmin;
+  z-index:0;pointer-events:none;background:var(--seams) center / contain no-repeat;
+}
 main,.footer{position:relative;z-index:1}
 .topbar{position:sticky;top:0;z-index:50;background:var(--card);border-bottom:1px solid var(--border);box-shadow:0 2px 0 rgba(255,199,44,.45)}
 .topbar-inner{max-width:1080px;margin:0 auto;padding:10px 14px 4px;display:flex;justify-content:space-between;align-items:center}
-.brand{font-weight:800;font-size:20px}
+.brand{font-weight:800;font-size:20px;display:flex;align-items:center;gap:9px}
+.brand img{height:34px;width:auto;display:block}
+html[data-theme="dark"] .brand img{background:#fff;border-radius:5px;padding:2px 3px}
 .theme-btn{background:var(--chip);border:1px solid var(--border);border-radius:999px;padding:4px 12px;cursor:pointer;font-size:15px;color:var(--text)}
 .nav{max-width:1080px;margin:0 auto;padding:6px 10px 10px;display:flex;gap:6px;flex-wrap:wrap}
 .nav a{color:var(--text);text-decoration:none;padding:6px 12px;border-radius:999px;background:var(--chip);font-weight:600;font-size:14px;white-space:nowrap}

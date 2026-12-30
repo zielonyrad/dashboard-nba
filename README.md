@@ -18,7 +18,9 @@ liderami i statystykami. UI po polsku, godziny w czasie polskim.
   komunikat z linkami do YouTube i ESPN. Każdy przyszły mecz ma polską zapowiedź
   (bilanse, forma, bezpośrednie mecze sezonu, liderzy, kontuzje) pod
   przyciskiem „Zapowiedź meczu”. Teksty powstają w przeglądarce po kliknięciu.
-- Loga drużyn pochodzą z CDN ESPN (wariant jasny i ciemny).
-- Tło strony to stały motyw areny w czystym CSS/SVG (linie boiska, poświata,
-  delikatna faktura) w wariancie jasnym i ciemnym; karty pozostają
-  nieprzezroczyste, żeby tabele czytało się bez zmian.
+- Loga drużyn i logo NBA pochodzą z CDN ESPN (wariant jasny i ciemny).
+- Tło strony to stały motyw NBA: linie boiska z pomalowanymi polami,
+  duże logo NBA jako znak wodny w kole środkowym, poświaty granat/czerwień,
+  szwy piłki w rogu i odcień parkietu (jasny) albo głęboka arena (ciemny);
+  karty pozostają nieprzezroczyste, żeby tabele czytało się bez zmian.
+  Logo NBA jest też w nagłówku i jako favicon.
